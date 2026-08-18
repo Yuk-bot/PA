@@ -16,11 +16,7 @@ from agent_runtime.events.bus import InMemoryEventBus
 logger = logging.getLogger("agent_runtime.orchestrator.root")
 
 class RootOrchestrator:
-    """
-    Centralized coordinator responsible for sequential workflows,
-    event-driven workflows, dynamic branching, checkpoints, and delegation.
-    Contains no business logic.
-    """
+   #main orchestrartor- responsible for handling the agentic flow
     def __init__(
         self,
         execution_engine: Optional[ExecutionEngine] = None,

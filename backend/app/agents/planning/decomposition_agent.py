@@ -64,6 +64,7 @@ def _fallback(task: Dict) -> List[SubtaskSchema]:
     )]
 
 
+
 def decompose_task(task: Dict) -> List[SubtaskSchema]:
     client = _get_client()
     if not client:

@@ -13,10 +13,7 @@ from agent_runtime.config import settings
 logger = logging.getLogger("agent_runtime.execution.engine")
 
 class ExecutionEngine:
-    """
-    Execution Engine coordinates the exact invocation flow of a single agent,
-    handling structural setup, timeouts, exceptions, evaluators, and retry budgets.
-    """
+
     def __init__(self) -> None:
         self.runtime_evaluator = RuntimeEvaluator()
         self.llm_evaluator = LlmEvaluator()
@@ -44,14 +41,13 @@ class ExecutionEngine:
         last_error: Optional[str] = None
 
         while retry_count <= max_retries:
-            # 1. Check for cancellation/halt signals before step
+            
             if state_data.get("halt_all_agents"):
                 return AgentResponse(
                     success=False,
                     error="Execution cancelled by orchestrator halt signal."
                 )
 
-            # 2. Build Context (including filtering)
             built_ctx = ContextBuilder.build(
                 user_id=user_id,
                 session_id=session_id,
@@ -68,16 +64,16 @@ class ExecutionEngine:
             start_time = datetime.datetime.utcnow()
 
             try:
-                # 3. Invoke Agent with Timeout
+               
                 logger.info(f"Invoking Agent '{agent.name}' [Execution: {context.execution_id}, Retry: {retry_count}]")
                 
-                # We wrap the run call in wait_for to enforce timeout settings
+                
                 response: AgentResponse = await asyncio.wait_for(
                     agent.run(context, input_data),
                     timeout=timeout
                 )
                 
-                # Calculate latency
+              
                 latency = (datetime.datetime.utcnow() - start_time).total_seconds() * 1000.0
                 response.metadata["latency_ms"] = latency
                 response.metadata["execution_id"] = context.execution_id
@@ -85,17 +81,17 @@ class ExecutionEngine:
                 if not response.success:
                     raise Exception(response.error or "Agent execution failed.")
 
-                # 4. Run Evaluator 1: Runtime Evaluator
+           
                 runtime_eval: EvaluationResult = await self.runtime_evaluator.evaluate(agent, response)
                 if not runtime_eval.is_valid:
                     raise ValueError(f"Runtime validation failed: {runtime_eval.feedback}")
 
-                # 5. Run Evaluator 2: LLM Evaluator (Reasoning & Hallucinations)
+               
                 llm_eval: EvaluationResult = await self.llm_evaluator.evaluate(agent, input_data, response)
                 if not llm_eval.is_valid:
                     raise ValueError(f"LLM quality validation failed: {llm_eval.feedback}")
 
-                # If all evaluations passed, return response!
+                
                 return response
 
             except asyncio.TimeoutError:
@@ -105,14 +101,14 @@ class ExecutionEngine:
                 last_error = str(e)
                 logger.warning(f"Agent '{agent.name}' failed: {last_error}")
 
-            # Apply backoff delay before retry
+          
             retry_count += 1
             if retry_count <= max_retries:
                 sleep_time = backoff ** retry_count
                 logger.info(f"Retrying agent '{agent.name}' in {sleep_time:.2f}s...")
                 await asyncio.sleep(sleep_time)
 
-        # Retries exhausted
+     
         return AgentResponse(
             success=False,
             error=f"Agent '{agent.name}' execution failed after {max_retries} retries. Last error: {last_error}"

@@ -1,15 +1,4 @@
-"""
-Calendar Cross-Reference Service — Inbox Intelligence Agent
 
-Wraps the existing GoogleCalendarClient to provide two capabilities:
-  1. Detect if an extracted task already exists in Google Calendar
-  2. Detect scheduling conflicts between an extracted task and calendar events
-
-Zero new OAuth code — reuses get_stored_credentials() and GoogleCalendarClient
-exactly as used by calender/router.py.
-
-The IIA does NOT modify Calendar. It only reads.
-"""
 
 from __future__ import annotations
 
@@ -25,19 +14,11 @@ from models.schemas import CalendarEvent
 
 logger = logging.getLogger("agents.inbox.calendar_service")
 
-# Jaccard threshold for calendar title matching (slightly looser than task dup)
 CALENDAR_TITLE_THRESHOLD: float = 0.50
 
 
-# ---------------------------------------------------------------------------
-# Client factory — wraps existing infra
-# ---------------------------------------------------------------------------
-
 def get_calendar_client(uid: str) -> Optional[GoogleCalendarClient]:
-    """
-    Returns an authenticated GoogleCalendarClient for the given user.
-    Returns None if credentials are unavailable or not connected.
-    """
+    
     creds = get_stored_credentials(uid)
     if not creds or not creds.connected:
         logger.info("No connected calendar credentials for user '%s'.", uid)
@@ -49,18 +30,14 @@ def get_calendar_client(uid: str) -> Optional[GoogleCalendarClient]:
         return None
 
 
-# ---------------------------------------------------------------------------
-# Date parsing helpers
-# ---------------------------------------------------------------------------
-
 def _parse_task_date(extracted: ExtractedTask) -> Optional[datetime]:
-    """Parses the extracted task's date from due_date or deadline fields."""
+   
     from agents.inbox.duplicate_service import _parse_flexible_date
     return _parse_flexible_date(extracted.due_date) or _parse_flexible_date(extracted.deadline)
 
 
 def _event_title_similarity(extracted_title: str, event_title: str) -> float:
-    """Returns Jaccard similarity between normalised titles."""
+   
     norm_a = _normalise_title(extracted_title)
     norm_b = _normalise_title(event_title)
     if norm_a == norm_b:
@@ -73,9 +50,7 @@ def _event_dates_overlap(
     task_date: Optional[datetime],
     tolerance_hours: int = 48,
 ) -> bool:
-    """
-    Returns True if the calendar event's date is within tolerance of the task date.
-    """
+
     if task_date is None:
         return False
     try:
@@ -92,10 +67,7 @@ def _event_time_conflicts(
     event: CalendarEvent,
     task_date: Optional[datetime],
 ) -> bool:
-    """
-    Returns True if the task's date/time falls within the event's time range.
-    Used for conflict detection (different from duplicate detection).
-    """
+   
     if task_date is None or event.is_all_day:
         return False
     try:
@@ -109,27 +81,12 @@ def _event_time_conflicts(
     except Exception:
         return False
 
-
-# ---------------------------------------------------------------------------
-# Core calendar functions
-# ---------------------------------------------------------------------------
-
 def find_matching_event(
     client: GoogleCalendarClient,
     extracted: ExtractedTask,
     days_ahead: int = 60,
 ) -> Tuple[bool, Optional[str]]:
-    """
-    Checks whether an extracted task already corresponds to a Calendar event.
-
-    Strategy:
-    - Fetch upcoming events (default 60 days to capture most deadlines).
-    - For each event, compute title similarity.
-    - If similarity >= threshold AND dates are within 48 hours → it's a match.
-
-    Returns:
-        (already_in_calendar, event_id_or_None)
-    """
+   
     try:
         events: List[CalendarEvent] = client.get_events(max_results=50, days_ahead=days_ahead)
     except Exception as exc:
@@ -156,18 +113,10 @@ def detect_conflicts(
     extracted: ExtractedTask,
     days_ahead: int = 60,
 ) -> Optional[ConflictMetadata]:
-    """
-    Checks whether the extracted task's scheduled time overlaps with any
-    existing calendar event. Used to populate conflict_metadata.
-
-    The IIA DOES NOT resolve conflicts — it only reports them.
-
-    Returns:
-        ConflictMetadata if a conflict is found, None otherwise.
-    """
+    
     task_date = _parse_task_date(extracted)
     if task_date is None:
-        return None  # No time info → no conflict possible
+        return None 
 
     try:
         events: List[CalendarEvent] = client.get_events(max_results=50, days_ahead=days_ahead)
@@ -177,7 +126,7 @@ def detect_conflicts(
 
     for event in events:
         if _event_time_conflicts(event, task_date):
-            # Verify it's not the same event we already matched
+   
             logger.info(
                 "Conflict detected: extracted task '%s' at %s overlaps event '%s'",
                 extracted.title, task_date, event.title
@@ -196,13 +145,7 @@ def build_calendar_match_result(
     uid: str,
     extracted: ExtractedTask,
 ) -> CalendarMatchResult:
-    """
-    Entry point for the calendar cross-reference step.
-    Combines match detection + conflict detection into one result.
-
-    Gracefully returns a default CalendarMatchResult if the calendar
-    client is unavailable (e.g. user hasn't connected calendar).
-    """
+ 
     client = get_calendar_client(uid)
     if not client:
         logger.info(
@@ -210,12 +153,11 @@ def build_calendar_match_result(
         )
         return CalendarMatchResult(already_in_calendar=False)
 
-    # Check if already in calendar
     already_in_calendar, event_id = find_matching_event(client, extracted)
 
     conflict: Optional[ConflictMetadata] = None
     if not already_in_calendar:
-        # Only check for conflicts if it's NOT already the same event
+      
         conflict = detect_conflicts(client, extracted)
 
     return CalendarMatchResult(
@@ -227,11 +169,7 @@ def build_calendar_match_result(
 
 
 def get_calendar_event_titles(uid: str, days_ahead: int = 60) -> List[Tuple[str, Optional[str]]]:
-    """
-    Returns a list of (event_title, event_start_date_str) for all upcoming events.
-    Used by the duplicate service to compare calendar event names.
-    Returns empty list if calendar is unavailable.
-    """
+ 
     client = get_calendar_client(uid)
     if not client:
         return []

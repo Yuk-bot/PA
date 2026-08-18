@@ -1,12 +1,4 @@
-"""
-Event constants and factory helpers — Inbox Intelligence Agent
 
-All event names used by the IIA are defined here as string constants.
-Factory functions produce runtime Event objects (agent_runtime.schemas.models.Event)
-that are published via the InMemoryEventBus.
-
-Consumers (downstream agents or monitoring) subscribe to these event names.
-"""
 
 from __future__ import annotations
 
@@ -16,9 +8,6 @@ from uuid import uuid4
 
 from agent_runtime.schemas.models import Event
 
-# ---------------------------------------------------------------------------
-# Event name constants
-# ---------------------------------------------------------------------------
 
 INBOX_SYNC_STARTED = "InboxSyncStarted"
 INBOX_SYNC_COMPLETED = "InboxSyncCompleted"
@@ -46,10 +35,6 @@ IIA_EVENT_NAMES = frozenset([
 ])
 
 
-# ---------------------------------------------------------------------------
-# Internal factory helper
-# ---------------------------------------------------------------------------
-
 def _make_event(
     event_name: str,
     payload: Dict[str, Any],
@@ -66,10 +51,6 @@ def _make_event(
         version="v1",
     )
 
-
-# ---------------------------------------------------------------------------
-# Event factories
-# ---------------------------------------------------------------------------
 
 def make_inbox_sync_started_event(
     uid: str,

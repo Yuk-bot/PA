@@ -4,11 +4,8 @@ from typing import Optional, List, Dict, Any
 from agent_runtime.schemas.models import ExecutionContext, AgentResponse
 
 class BaseRuntimeAgent(abc.ABC):
-    """
-    Independent Agent contract. All domain/business agents inherit from this.
-    It does not subclass Google ADK's BaseAgent directly, which prevents coupling.
-    Instead, an ADKAdapter translates and wraps this agent.
-    """
+    #all agents inherit from this base-custom, user defined 
+
     def __init__(
         self,
         name: str,
@@ -33,7 +30,5 @@ class BaseRuntimeAgent(abc.ABC):
 
     @abc.abstractmethod
     async def run(self, context: ExecutionContext, input_data: Dict[str, Any]) -> AgentResponse:
-        """
-        Main execution point for the agent. Called by the ExecutionEngine.
-        """
+       #main exection for agant called by execution engiene
         pass

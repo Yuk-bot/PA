@@ -29,6 +29,8 @@ app.add_middleware(
     cors.CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost:5175",
         "http://localhost:3000",
         "http://localhost:8080",
         "https://vibe2ship-863e5.web.app",

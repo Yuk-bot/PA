@@ -10,11 +10,7 @@ from agent_runtime.base.agent import BaseRuntimeAgent
 from agent_runtime.schemas.models import ExecutionContext, ExecutionMetadata, AgentResponse
 
 class ADKAdapter(BaseAgent):
-    """
-    Adapter layer wrapping BaseRuntimeAgent into a Google ADK-compliant BaseAgent.
-    This translation layer allows the orchestrator to run runtime-native agents
-    within standard ADK structures.
-    """
+
     runtime_agent: BaseRuntimeAgent
 
     def __init__(self, runtime_agent: BaseRuntimeAgent, **kwargs: Any):
@@ -47,7 +43,6 @@ class ADKAdapter(BaseAgent):
             metadata=metadata
         )
         
-        # Simple extraction of last event content as input
         input_data = {}
         if hasattr(ctx, "events") and ctx.events:
             last_event = ctx.events[-1]
@@ -59,7 +54,7 @@ class ADKAdapter(BaseAgent):
         # Execute the underlying runtime agent
         response: AgentResponse = await self.runtime_agent.run(execution_context, input_data)
         
-        # Construct and yield ADK Event from response
+      
         if response.success:
             yield Event(
                 invocation_id=ctx.invocation_id,

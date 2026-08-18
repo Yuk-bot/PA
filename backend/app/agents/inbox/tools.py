@@ -1,16 +1,4 @@
-"""
-Tool Registrations — Inbox Intelligence Agent
 
-Registers all IIA tools with the global ToolRegistry using the existing
-@tool decorator. The agent accesses these through ToolRegistry.get_authorized_tools()
-via its tool_permissions list — identical to how MockTestAgent works in tests.
-
-Each tool is a thin wrapper over its corresponding service function so that:
-  1. Services remain directly unit-testable without tool infrastructure.
-  2. Tools can be discovered and permission-gated by the runtime.
-
-These registrations execute on import (triggered by agents/inbox/__init__.py).
-"""
 
 from __future__ import annotations
 
@@ -21,9 +9,6 @@ from agent_runtime.registry.tool import ToolRegistry
 
 logger = logging.getLogger("agents.inbox.tools")
 
-# ---------------------------------------------------------------------------
-# Tool: Gmail email fetching
-# ---------------------------------------------------------------------------
 
 @ToolRegistry.register(
     name="gmail_fetch_emails",
@@ -52,11 +37,6 @@ def gmail_fetch_emails(uid: str, history_id: Optional[str] = None) -> Dict[str, 
         "count": len(emails),
     }
 
-
-# ---------------------------------------------------------------------------
-# Tool: Email relevance filter
-# ---------------------------------------------------------------------------
-
 @ToolRegistry.register(
     name="filter_email",
     description=(
@@ -81,9 +61,6 @@ def filter_email(email_data: Dict[str, Any]) -> Dict[str, Any]:
     return result.model_dump()
 
 
-# ---------------------------------------------------------------------------
-# Tool: LLM task extraction
-# ---------------------------------------------------------------------------
 
 @ToolRegistry.register(
     name="extract_task_from_email",
@@ -109,9 +86,6 @@ def extract_task_from_email(email_data: Dict[str, Any]) -> Optional[Dict[str, An
     return result.model_dump() if result else None
 
 
-# ---------------------------------------------------------------------------
-# Tool: Duplicate detection
-# ---------------------------------------------------------------------------
 
 @ToolRegistry.register(
     name="check_duplicate",
@@ -146,10 +120,6 @@ def check_duplicate(
     return result.model_dump()
 
 
-# ---------------------------------------------------------------------------
-# Tool: Calendar cross-reference
-# ---------------------------------------------------------------------------
-
 @ToolRegistry.register(
     name="check_calendar_match",
     description=(
@@ -176,11 +146,6 @@ def check_calendar_match(
     extracted = ExtractedTask(**extracted_task_data)
     result = build_calendar_match_result(uid, extracted)
     return result.model_dump()
-
-
-# ---------------------------------------------------------------------------
-# Tool: Store suggested task
-# ---------------------------------------------------------------------------
 
 @ToolRegistry.register(
     name="store_suggested_task",

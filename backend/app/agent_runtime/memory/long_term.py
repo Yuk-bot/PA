@@ -4,11 +4,7 @@ from db.firebase import firebase_db
 from agent_runtime.memory.base import BaseMemoryService
 
 class LongTermMemory(BaseMemoryService):
-    """
-    Long-Term Memory: Persistent storage backed by Firestore.
-    Stores user preferences, patterns, and historical information.
-    Firestore path: users/{uid}/long_term_memory/{key}
-    """
+   
     def __init__(self) -> None:
         pass
 

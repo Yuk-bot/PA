@@ -3,17 +3,12 @@ from google.adk.tools.function_tool import FunctionTool
 from google.adk.tools.base_tool import BaseTool
 
 class ToolRegistry:
-    """
-    Central tool registry. Handles decorator-based tool registration,
-    permission checking, and dynamic tool injection for agents.
-    """
+  
     _registry: Dict[str, BaseTool] = {}
 
     @classmethod
     def register(cls, name: Optional[str] = None, description: Optional[str] = None) -> Callable[..., Any]:
-        """
-        Decorator to register a function or custom class as a tool.
-        """
+    
         def decorator(func_or_class: Any) -> Any:
             tool_name = name or getattr(func_or_class, "__name__", str(func_or_class))
             tool_desc = description or getattr(func_or_class, "__doc__", "") or "No description provided."
@@ -44,10 +39,7 @@ class ToolRegistry:
 
     @classmethod
     def get_authorized_tools(cls, allowed_tool_names: List[str]) -> List[BaseTool]:
-        """
-        Filters and returns only tools that are explicitly allowed.
-        Supports wildcards ("*") for unlimited access.
-        """
+        
         if "*" in allowed_tool_names:
             return list(cls._registry.values())
         

@@ -1,13 +1,4 @@
-"""
-Suggestion Storage Service — Inbox Intelligence Agent
 
-Handles Firestore CRUD for suggested tasks.
-Firestore path: users/{uid}/suggested_tasks/{suggestion_id}
-
-The IIA ONLY creates SuggestedTask documents.
-It NEVER creates documents in the top-level 'tasks' collection.
-Actual task creation belongs to downstream agents.
-"""
 
 from __future__ import annotations
 
@@ -20,23 +11,11 @@ from db.firebase import firebase_db
 
 logger = logging.getLogger("agents.inbox.suggestion_service")
 
-# Firestore collection name for suggested tasks (scoped under user document)
 SUGGESTIONS_COLLECTION = "suggested_tasks"
 
 
-# ---------------------------------------------------------------------------
-# Storage
-# ---------------------------------------------------------------------------
-
 def store_suggestion(uid: str, suggestion: SuggestedTask) -> str:
-    """
-    Persists a SuggestedTask to Firestore.
-
-    Returns:
-        The suggestion_id of the stored document.
-    Raises:
-        Exception: If Firestore write fails (caller should handle gracefully).
-    """
+  
     doc_ref = (
         firebase_db.collection("users")
         .document(uid)
@@ -53,25 +32,12 @@ def store_suggestion(uid: str, suggestion: SuggestedTask) -> str:
     return suggestion.suggestion_id
 
 
-# ---------------------------------------------------------------------------
-# Retrieval
-# ---------------------------------------------------------------------------
 
 def get_existing_suggestions(
     uid: str,
     status_filter: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Returns all suggestion documents for a user.
 
-    Args:
-        uid: Firebase user ID.
-        status_filter: If provided, only return suggestions with these statuses.
-                       Defaults to ["suggested"] (active, not dismissed/accepted).
-
-    Returns:
-        List of suggestion dicts.
-    """
     if status_filter is None:
         status_filter = ["suggested"]
 
@@ -123,15 +89,8 @@ def get_suggestion_by_id(uid: str, suggestion_id: str) -> Optional[Dict[str, Any
         return None
 
 
-# ---------------------------------------------------------------------------
-# Lifecycle updates
-# ---------------------------------------------------------------------------
-
 def mark_suggestion_status(uid: str, suggestion_id: str, status: str) -> bool:
-    """
-    Updates the status of a suggestion (e.g. 'dismissed', 'accepted', 'expired').
-    Returns True on success, False on failure.
-    """
+
     try:
         (
             firebase_db.collection("users")
@@ -156,20 +115,12 @@ def mark_suggestion_status(uid: str, suggestion_id: str, status: str) -> bool:
 
 
 def dismiss_suggestion(uid: str, suggestion_id: str) -> bool:
-    """Marks a suggestion as dismissed. Convenience wrapper."""
+   
     return mark_suggestion_status(uid, suggestion_id, "dismissed")
 
 
-# ---------------------------------------------------------------------------
-# Existing task fetching (for duplicate detection)
-# ---------------------------------------------------------------------------
-
 def get_existing_user_tasks(uid: str, limit: int = 200) -> List[Dict[str, Any]]:
-    """
-    Fetches user's actual tasks from the top-level 'tasks' collection.
-    Used by the duplicate detection service to avoid re-suggesting tasks
-    that already exist as real tasks.
-    """
+ 
     try:
         docs = (
             firebase_db.collection("tasks")

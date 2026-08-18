@@ -1,40 +1,4 @@
-"""
-Inbox Intelligence Agent — Agent 0
 
-Extends BaseRuntimeAgent and is registered as "InboxIntelligenceAgent" in
-the AgentRegistry. The planner's plan_steps() already includes this name
-as the first step in the sequential workflow.
-
-Responsibilities (ONLY these):
-  - Read Gmail incrementally via stored OAuth credentials
-  - Filter irrelevant emails (rule-based)
-  - Extract actionable tasks via LLM (Gemini)
-  - Detect duplicates against existing tasks, suggestions, and calendar events
-  - Cross-reference with Google Calendar
-  - Assign confidence scores and reject low-confidence results
-  - Store SuggestedTask documents in Firestore
-  - Update runtime state, memory, and emit events
-
-NOT responsible for:
-  - Prioritisation
-  - Scheduling
-  - Task decomposition
-  - Actual task creation
-  - Notifications
-  - Calendar modification
-
-Runtime Lifecycle (strictly followed):
-  1. Receive Context
-  2. Read Session State
-  3. Read Memory
-  4. Plan (internal planner)
-  5. Execute
-  6. Evaluate (done by ExecutionEngine post-run)
-  7. Update State
-  8. Update Memory
-  9. Emit Events
-  10. Return AgentResponse
-"""
 
 from __future__ import annotations
 
@@ -79,9 +43,6 @@ from agents.inbox.suggestion_service import (
 logger = logging.getLogger("agents.inbox.agent")
 
 
-# ---------------------------------------------------------------------------
-# Shared event bus (singleton per process)
-# ---------------------------------------------------------------------------
 
 _event_bus = InMemoryEventBus()
 

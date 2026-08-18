@@ -17,10 +17,7 @@ class SessionData(BaseModel):
     updated_at: float = Field(default_factory=lambda: datetime.datetime.utcnow().timestamp())
 
 class SessionManager:
-    """
-    Manages session metadata and lifecycle.
-    Persists data to Firestore under users/{uid}/sessions/{session_id}
-    """
+  
     def __init__(self) -> None:
         pass
 

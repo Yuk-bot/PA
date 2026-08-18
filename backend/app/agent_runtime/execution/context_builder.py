@@ -12,11 +12,7 @@ from agent_runtime.base.agent import BaseRuntimeAgent
 from agent_runtime.registry.tool import ToolRegistry
 
 class ContextBuilder:
-    """
-    Assembles state, memory, session context, tools, and metadata
-    into a unified ExecutionContext before invoking an agent.
-    Ensures data permissions are strictly enforced.
-    """
+
     
     @staticmethod
     def build(
@@ -88,10 +84,7 @@ class ContextBuilder:
 
     @staticmethod
     def _filter_data_by_permissions(data: Dict[str, Any], permissions: Any) -> Dict[str, Any]:
-        """
-        Enforce permissions on a dictionary.
-        permissions can be a string "*" (allow all), or a dict/list of allowed keys.
-        """
+   
         if permissions == "*" or permissions == ["*"] or (isinstance(permissions, dict) and "*" in permissions):
             return data.copy()
         

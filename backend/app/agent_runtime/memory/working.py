@@ -2,9 +2,7 @@ from typing import Dict, Any, Optional
 from agent_runtime.memory.base import BaseMemoryService
 
 class WorkingMemory(BaseMemoryService):
-    """
-    Working Memory: Ephemeral storage scoped strictly to the current agent execution run.
-    """
+  
     def __init__(self) -> None:
         self._store: Dict[str, Dict[str, Any]] = {}
 

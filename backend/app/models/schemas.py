@@ -37,9 +37,9 @@ class TaskCreate(BaseModel):
     """Create new task"""
     title: str
     description: Optional[str] = None
-    deadline: Optional[str] = None
-    priority: str = "medium"
-    estimated_hours: Optional[float] = 1.0
+    deadline: Optional[str]=None
+    priority: str ="medium"
+    estimated_hours: Optional[float]=1.0
     tags: Optional[List[str]] = []
 
 class TaskUpdate(BaseModel):
@@ -67,7 +67,7 @@ class TaskResponse(BaseModel):
     updated_at: datetime
 
  
-# ============ CALENDAR OAUTH ============
+
 
 class GoogleCalendarCredentials(BaseModel):
     """Stored Google Calendar OAuth credentials (encrypted in Firestore)"""

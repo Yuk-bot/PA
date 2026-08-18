@@ -5,11 +5,7 @@ from pydantic import BaseModel
 from db.firebase import firebase_db
 
 class StateManager:
-    """
-    Manages shared execution state, enforcing permission restrictions on mutations.
-    Prevents uncontrolled mutations by ensuring only agents with "w" or "rw"
-    permissions on specific keys can update them.
-    """
+   
     def __init__(self, session_id: str, state_data: Dict[str, Any]) -> None:
         self.session_id = session_id
         self._state_data = state_data.copy()

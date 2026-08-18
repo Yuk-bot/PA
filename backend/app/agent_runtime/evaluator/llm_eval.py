@@ -6,10 +6,7 @@ from agent_runtime.schemas.models import AgentResponse, EvaluationResult
 from agent_runtime.config import settings
 
 class LlmEvaluator:
-    """
-    LLM-based Evaluator verifying reasoning quality, completeness,
-    confidence metrics, and hallucination checks.
-    """
+ 
     def __init__(self) -> None:
         self.api_key = os.getenv("GEMINI_API_KEY")
         self._client = None
@@ -57,8 +54,7 @@ class LlmEvaluator:
         """
 
         if not self._client:
-            # Fallback to Mock Evaluator if API Key is not set (e.g. during local tests)
-            # Default pass, unless agent specifies a mock failure code for test purposes
+           
             confidence = agent_output.metadata.get("mock_confidence", 0.9)
             is_valid = confidence >= settings.EVALUATION_CONFIDENCE_THRESHOLD
             return EvaluationResult(
