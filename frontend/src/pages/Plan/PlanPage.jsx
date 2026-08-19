@@ -95,9 +95,9 @@ function SummaryCard({ summary, planId }) {
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Total Tasks Planned", value: total_tasks, icon: Zap, color: "text-violet-600" },
+          { label: "Total Tasks Planned", value: total_tasks, icon: Zap, color: "text-teal-600" },
           { label: "Tasks scheduled completely", value: tasks_scheduled, icon: CheckCircle2, color: "text-emerald-600" },
-          { label: "Hours Scheduled", value: `${total_scheduled_hours}h`, icon: Clock, color: "text-blue-600" },
+          { label: "Hours Scheduled", value: `${total_scheduled_hours}h`, icon: Clock, color: "text-teal-500" },
           { label: "Days Span", value: schedule_days_span || 1, icon: CalendarDays, color: "text-slate-600" },
         ].map(({ label, value, icon: Icon, color }) => (
           <Card key={label} className="p-4 border-slate-200/60 bg-white/80 backdrop-blur-sm">
@@ -112,7 +112,7 @@ function SummaryCard({ summary, planId }) {
 
       <div className="flex flex-wrap gap-3 text-sm">
         <span className="flex items-center gap-1.5 text-slate-600">
-          <Zap className="w-3.5 h-3.5 text-violet-500" />
+          <Zap className="w-3.5 h-3.5 text-teal-500" />
           {scheduled_subtasks} of {total_subtasks} subtasks scheduled
         </span>
         {breaks_inserted > 0 && (
@@ -210,7 +210,7 @@ function SortableSubtaskCard({ subtask, planId, taskId, token, onDeleted, onUpda
   return (
     <div ref={hideGrip ? null : setNodeRef} style={hideGrip ? {} : style} className="group">
       <div className={`flex items-start gap-2 p-3 rounded-lg border transition-all duration-150 ${isDragging
-        ? "border-violet-300 bg-violet-50 shadow-lg"
+        ? "border-teal-300 bg-teal-50 shadow-lg"
         : isScheduled
           ? "border-slate-200/60 bg-white hover:border-slate-300 hover:shadow-sm"
           : "border-dashed border-slate-300/60 bg-slate-50/50"
@@ -227,7 +227,7 @@ function SortableSubtaskCard({ subtask, planId, taskId, token, onDeleted, onUpda
 
         <div className="flex-1 min-w-0">
           {parentTaskTitle && (
-            <p className="text-[10px] uppercase font-bold tracking-wider text-violet-600 mb-0.5">{parentTaskTitle}</p>
+            <p className="text-[10px] uppercase font-bold tracking-wider text-teal-600 mb-0.5">{parentTaskTitle}</p>
           )}
           {editing ? (
             <div className="space-y-1.5">
@@ -255,7 +255,7 @@ function SortableSubtaskCard({ subtask, planId, taskId, token, onDeleted, onUpda
 
           <div className="flex items-center gap-3 mt-1 flex-wrap">
             {isScheduled ? (
-              <span className="text-[11px] text-violet-600 flex items-center gap-1">
+              <span className="text-[11px] flex items-center gap-1" style={{ color: '#0d9488' }}>
                 <Clock className="w-3 h-3" />
                 {fmt(subtask.scheduled_start)} – {new Date(subtask.scheduled_end).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}
               </span>
@@ -342,7 +342,8 @@ function AddSubtaskForm({ planId, taskId, token, onAdded }) {
         variant="ghost"
         size="sm"
         onClick={() => setOpen(true)}
-        className="w-full text-xs text-slate-400 hover:text-violet-600 hover:bg-violet-50 border border-dashed border-slate-200 hover:border-violet-200 mt-1"
+        className="w-full text-xs hover:bg-teal-50 border border-dashed border-slate-200 hover:border-teal-200 mt-1"
+        style={{ color: '#0d9488' }}
       >
         <Plus className="w-3.5 h-3.5 mr-1" />
         Add subtask
@@ -351,7 +352,7 @@ function AddSubtaskForm({ planId, taskId, token, onAdded }) {
   }
 
   return (
-    <div className="mt-2 p-3 rounded-lg border border-violet-200 bg-violet-50/50 space-y-2">
+    <div className="mt-2 p-3 rounded-lg border space-y-2" style={{ borderColor: '#99f6e4', background: '#f0fdfa80' }}>
       <Input
         placeholder="Subtask title"
         value={title}
@@ -371,7 +372,7 @@ function AddSubtaskForm({ planId, taskId, token, onAdded }) {
           max={180}
         />
         <div className="flex gap-1 ml-auto">
-          <Button size="xs" onClick={submit} disabled={loading || !title.trim()} className="h-7 text-xs bg-violet-600 hover:bg-violet-700 text-white">
+          <Button size="xs" onClick={submit} disabled={loading || !title.trim()} className="h-7 text-xs text-white" style={{ background: '#0d9488' }}>
             {loading ? <Loader className="w-3 h-3 animate-spin" /> : "Add"}
           </Button>
           <Button size="xs" variant="ghost" onClick={() => setOpen(false)} className="h-7 text-xs">
@@ -417,7 +418,7 @@ function TaskPlanCard({ taskPlan, planId, token, onReorder, onMutate, plan }) {
   const priorityStyle = PRIORITY_STYLES[taskPlan.task_priority] || PRIORITY_STYLES.medium;
 
   return (
-    <Card className={`border-slate-200/60 overflow-hidden transition-all ${!taskPlan.can_complete_on_time ? "border-l-4 border-l-red-400" : "border-l-4 border-l-violet-400"
+    <Card className={`border-slate-200/60 overflow-hidden transition-all ${!taskPlan.can_complete_on_time ? "border-l-4 border-l-red-400" : "border-l-4 border-l-teal-400"
       }`}>
       <div
         className="p-4 flex items-start justify-between gap-3 cursor-pointer select-none hover:bg-slate-50/60 transition-colors"
@@ -647,7 +648,7 @@ export default function PlanPage() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-3xl font-bold text-slate-900 flex items-center gap-2">
-              <Zap className="w-7 h-7 text-violet-600" />
+              <Zap className="w-7 h-7" style={{ color: '#0d9488' }} />
               Generated Plan
             </h2>
             <p className="text-sm text-slate-500 mt-1">
@@ -693,7 +694,8 @@ export default function PlanPage() {
               size="sm"
               onClick={handleGenerateSubtasks}
               disabled={generatingSubtasks}
-              className="gap-2 bg-violet-600 hover:bg-violet-700 text-white"
+              className="gap-2 text-white"
+              style={{ background: '#0d9488' }}
             >
               {generatingSubtasks ? <Loader className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
               {generatingSubtasks ? "Generating..." : plan ? "Regenerate Subtasks" : "Generate Subtasks"}
@@ -730,8 +732,8 @@ export default function PlanPage() {
         {!plan && !generating && (
           <Card className="border-slate-200/50 bg-gradient-to-br from-violet-50 to-slate-50 p-12">
             <div className="flex flex-col items-center text-center gap-5">
-              <div className="w-20 h-20 rounded-2xl bg-violet-100 border border-violet-200 flex items-center justify-center">
-                <Zap className="w-10 h-10 text-violet-500" />
+              <div className="w-20 h-20 rounded-2xl flex items-center justify-center" style={{ background: '#f0fdfa', border: '1px solid #99f6e4' }}>
+                <Zap className="w-10 h-10" style={{ color: '#0d9488' }} />
               </div>
               <div>
                 <h3 className="text-xl font-semibold text-slate-900">No plan yet</h3>
@@ -739,7 +741,7 @@ export default function PlanPage() {
                   Click "Generate Subtasks" to let the AI analyze all your pending tasks and calendar events, break them down into actionable subtasks, and prepare your schedule.
                 </p>
               </div>
-              <Button onClick={handleGenerateSubtasks} disabled={generatingSubtasks} className="gap-2 bg-violet-600 hover:bg-violet-700 text-white px-6">
+              <Button onClick={handleGenerateSubtasks} disabled={generatingSubtasks} className="gap-2 text-white px-6" style={{ background: '#0d9488' }}>
                 {generatingSubtasks ? <Loader className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
                 {generatingSubtasks ? "Generating..." : "Generate Subtasks"}
               </Button>
@@ -784,10 +786,10 @@ export default function PlanPage() {
               </p>
             </div>
             {scheduleMode === "mixed" && (!plan.mixed_task_plans || plan.mixed_task_plans.length === 0) ? (
-              <Card className="border-slate-200/50 bg-gradient-to-br from-violet-50 to-slate-50 p-12">
+              <Card className="border-slate-200/50 p-12" style={{ background: 'linear-gradient(135deg, #f0fdfa 0%, #f8fafc 100%)' }}>
                 <div className="flex flex-col items-center text-center gap-5">
-                  <div className="w-20 h-20 rounded-2xl bg-violet-100 border border-violet-200 flex items-center justify-center">
-                    <Zap className="w-10 h-10 text-violet-500" />
+                  <div className="w-20 h-20 rounded-2xl flex items-center justify-center" style={{ background: '#f0fdfa', border: '1px solid #99f6e4' }}>
+                    <Zap className="w-10 h-10" style={{ color: '#0d9488' }} />
                   </div>
                   <div>
                     <h3 className="text-xl font-semibold text-slate-900">No mixed schedule yet</h3>
@@ -795,7 +797,7 @@ export default function PlanPage() {
                       Generate an alternative schedule optimized for engagement and reduced cognitive fatigue.
                     </p>
                   </div>
-                  <Button onClick={handleGenerateMixed} disabled={generatingMixed} className="gap-2 bg-violet-600 hover:bg-violet-700 text-white px-6">
+                  <Button onClick={handleGenerateMixed} disabled={generatingMixed} className="gap-2 text-white px-6" style={{ background: '#0d9488' }}>
                     {generatingMixed ? <Loader className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                     {generatingMixed ? "Generating..." : "Generate Mixed Schedule"}
                   </Button>

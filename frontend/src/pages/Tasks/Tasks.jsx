@@ -251,7 +251,7 @@ export default function Tasks() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-bold text-slate-900">My Tasks</h2>
+            <h2 className="text-3xl font-bold" style={{ color: '#0d9488' }}>My Tasks</h2>
             <p className="text-sm text-slate-600 mt-1">
               {tasks.length} total • {tasks.filter((t) => t.status !== 'completed').length} pending
             </p>
@@ -261,7 +261,8 @@ export default function Tasks() {
             <Button
               onClick={handleGenerateSubtasks}
               disabled={planGenerating || tasks.filter((t) => t.status !== 'completed').length === 0}
-              className="gap-2 bg-violet-600 hover:bg-violet-700 text-white"
+              className="gap-2 text-white"
+              style={{ background: '#0d9488' }}
             >
               {planGenerating ? (
                 <Loader className="w-4 h-4 animate-spin" />
@@ -274,7 +275,7 @@ export default function Tasks() {
             {/* Add Task Dialog */}
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
               <DialogTrigger asChild>
-                <Button className="gap-2 bg-slate-900 text-white hover:bg-slate-800">
+                <Button className="gap-2 text-slate-900 font-semibold" style={{ background: '#f5c518' }}>
                   <Plus className="w-4 h-4" />
                   Add Task
                 </Button>
@@ -337,7 +338,8 @@ export default function Tasks() {
 
                 <Button
                   onClick={handleAddTask}
-                  className="w-full bg-slate-900 text-white hover:bg-slate-800"
+                  className="w-full font-semibold text-slate-900"
+                  style={{ background: '#f5c518' }}
                   disabled={!newTask.trim()}
                 >
                   Add Task
@@ -355,7 +357,7 @@ export default function Tasks() {
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-2 border-slate-300"
+                className="gap-2 border-teal-300 text-teal-700 hover:bg-teal-50"
               >
                 <Filter className="w-4 h-4" />
                 Filter: {filter === 'all' ? 'All' : filter === 'completed' ? 'Completed' : 'Pending'}
@@ -446,17 +448,17 @@ export default function Tasks() {
                           e.stopPropagation();
                           setExpandedTasks(prev => ({ ...prev, [task.id]: !prev[task.id] }));
                         }}
-                        className="text-xs text-violet-600 hover:text-violet-700 p-0 h-auto font-medium mt-1.5 select-none flex items-center gap-1"
+                        className="text-xs font-medium mt-1.5 select-none flex items-center gap-1" style={{ color: '#0d9488' }}
                       >
                         {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                         {isExpanded ? 'Hide Subtasks' : `Show Subtasks (${subtasks.length})`}
                       </Button>
                     )}
                     {isExpanded && subtasks.length > 0 && (
-                      <div className="mt-2 pl-3 border-l-2 border-violet-100 space-y-1.5 animate-fadeIn">
+                      <div className="mt-2 pl-3 border-l-2 space-y-1.5 animate-fadeIn" style={{ borderColor: '#99f6e4' }}>
                         {subtasks.map((s) => (
                           <div key={s.subtask_id} className="flex items-center gap-2 text-xs text-slate-600">
-                            <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-slate-300' : 'bg-violet-400'}`} />
+                            <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-slate-300' : 'bg-teal-400'}`} />
                             <span className={s.status === 'completed' ? 'line-through text-slate-400' : ''}>
                               {s.title}
                             </span>
@@ -548,7 +550,8 @@ export default function Tasks() {
             </div>
             <Button
               onClick={handleSaveEdit}
-              className="w-full bg-slate-900 text-white hover:bg-slate-800"
+              className="w-full font-semibold text-slate-900"
+              style={{ background: '#f5c518' }}
               disabled={!editTitle.trim()}
             >
               Save Changes

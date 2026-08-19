@@ -69,8 +69,8 @@ export function Sidebar() {
       <div className="p-6 space-y-8">
         {/* Logo */}
         <div className="flex items-center gap-2">
-          <span className="text-xl font-bold text-slate-900 tracking-tight">Momentum- PlanMind AI</span>
-          <span className="text-xs text-slate-500 font-medium">v0.1</span>
+          <span className="text-xl font-bold tracking-tight" style={{ color: '#0d9488' }}>Momentum</span>
+          <span className="text-xs text-slate-400 font-medium">PlanMind AI</span>
         </div>
 
         {/* Navigation */}
@@ -84,9 +84,10 @@ export function Sidebar() {
               }}
               variant={isActive(path) ? 'default' : 'ghost'}
               className={`w-full justify-start gap-3 ${isActive(path)
-                ? 'bg-slate-900 text-white hover:bg-slate-800'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                ? 'text-white hover:opacity-90'
+                : 'text-slate-600 hover:text-teal-700 hover:bg-teal-50'
                 }`}
+              style={isActive(path) ? { background: '#0d9488' } : {}}
             >
               <Icon className="w-4 h-4" />
               {label}
@@ -100,7 +101,7 @@ export function Sidebar() {
         {/* User Profile Card */}
         <div className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 transition-colors">
           <Avatar className="w-10 h-10">
-            <AvatarFallback className="bg-slate-200 text-slate-700 font-semibold">
+            <AvatarFallback className="font-semibold text-white" style={{ background: '#0d9488' }}>
               {profile.name.slice(0, 2).toUpperCase()}
             </AvatarFallback>
           </Avatar>

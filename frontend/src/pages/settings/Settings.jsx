@@ -213,7 +213,7 @@ export default function Settings() {
     <main className="flex-1 overflow-y-auto">
       <div className="p-6 md:p-8 space-y-8 max-w-2xl">
         <div>
-          <h2 className="text-3xl font-bold text-slate-900">Settings</h2>
+          <h2 className="text-3xl font-bold" style={{ color: '#0d9488' }}>Settings</h2>
           <p className="text-sm text-slate-600 mt-1">
             Manage your account and preferences
           </p>
@@ -225,7 +225,7 @@ export default function Settings() {
                 ? "bg-red-50 border-red-200 text-red-800"
                 : toast.type === "info"
                   ? "bg-blue-50 border-blue-200 text-blue-800"
-                  : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  : "bg-teal-50 border-teal-200 text-teal-800"
               }`}
           >
             {toast.type === "error" ? (
@@ -233,7 +233,7 @@ export default function Settings() {
             ) : toast.type === "info" ? (
               <Loader className="w-4 h-4 text-blue-600 shrink-0 animate-spin" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: '#0d9488' }} />
             )}
             <span>{toast.message}</span>
           </div>
@@ -249,7 +249,7 @@ export default function Settings() {
         <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
           <div className="space-y-6">
             <div className="flex items-center gap-3">
-              <User className="w-5 h-5 text-slate-600" />
+              <User className="w-5 h-5" style={{ color: '#0d9488' }} />
               <h3 className="font-semibold text-slate-900">Profile</h3>
             </div>
 
@@ -344,7 +344,8 @@ export default function Settings() {
 
               <Button
                 onClick={handleSaveProfile}
-                className="mt-4 bg-slate-900 text-white hover:bg-slate-800"
+                className="mt-4 font-semibold text-slate-900"
+                style={{ background: '#f5c518' }}
               >
                 Save Profile
               </Button>
@@ -355,7 +356,7 @@ export default function Settings() {
         <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
           <div className="space-y-6">
             <div className="flex items-center gap-3">
-              <Bell className="w-5 h-5 text-slate-600" />
+              <Bell className="w-5 h-5" style={{ color: '#0d9488' }} />
               <h3 className="font-semibold text-slate-900">Notifications</h3>
             </div>
 
@@ -404,7 +405,7 @@ export default function Settings() {
         <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
           <div className="space-y-6">
             <div className="flex items-center gap-3">
-              <Palette className="w-5 h-5 text-slate-600" />
+              <Palette className="w-5 h-5" style={{ color: '#0d9488' }} />
               <h3 className="font-semibold text-slate-900">Appearance</h3>
             </div>
 
@@ -430,7 +431,7 @@ export default function Settings() {
         <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
           <div className="space-y-6">
             <div className="flex items-center gap-3">
-              <CalendarIcon className="w-5 h-5 text-slate-600" />
+              <CalendarIcon className="w-5 h-5" style={{ color: '#0d9488' }} />
               <h3 className="font-semibold text-slate-900">Google Calendar Integration</h3>
             </div>
 
@@ -487,7 +488,8 @@ export default function Settings() {
                   <Button
                     onClick={handleConnect}
                     size="sm"
-                    className="bg-slate-900 text-white hover:bg-slate-800"
+                    className="font-semibold text-slate-900"
+                    style={{ background: '#f5c518' }}
                   >
                     Connect
                   </Button>
@@ -500,7 +502,7 @@ export default function Settings() {
         <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
           <div className="space-y-6">
             <div className="flex items-center gap-3">
-              <Mail className="w-5 h-5 text-slate-600" />
+              <Mail className="w-5 h-5" style={{ color: '#0d9488' }} />
               <h3 className="font-semibold text-slate-900">Gmail Integration</h3>
             </div>
 
@@ -557,7 +559,8 @@ export default function Settings() {
                   <Button
                     onClick={handleConnect}
                     size="sm"
-                    className="bg-slate-900 text-white hover:bg-slate-800 self-start sm:self-center"
+                    className="font-semibold text-slate-900 self-start sm:self-center"
+                    style={{ background: '#f5c518' }}
                   >
                     Connect Gmail
                   </Button>

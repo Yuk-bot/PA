@@ -148,13 +148,13 @@ function TaskCard({ task, subtasks }) {
       : "text-amber-700 bg-amber-50 border-amber-100";
 
   return (
-    <Card className="border-violet-200/60 bg-violet-50/60 backdrop-blur-sm hover:bg-violet-50/90 transition-all duration-200 overflow-hidden">
+    <Card className="overflow-hidden transition-all duration-200" style={{ border: '1px solid #99f6e4', background: 'rgba(240,253,250,0.6)' }}>
       <div className="p-4 flex items-start gap-3 cursor-pointer select-none" onClick={() => setExpanded(p => !p)}>
-        <CheckSquare className="w-4 h-4 text-violet-500 mt-0.5 shrink-0" />
+        <CheckSquare className="w-4 h-4 mt-0.5 shrink-0" style={{ color: '#0d9488' }} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h4 className="font-semibold text-slate-900 truncate">{task.title}</h4>
-            <Badge className="text-[10px] bg-violet-100 text-violet-700 border border-violet-200 shrink-0">
+            <Badge className="text-[10px] border shrink-0" style={{ background: '#f0fdfa', color: '#0d9488', borderColor: '#99f6e4' }}>
               Task
             </Badge>
             <span
@@ -166,7 +166,7 @@ function TaskCard({ task, subtasks }) {
           {task.description && (
             <p className="text-xs text-slate-500 mt-1 line-clamp-2">{task.description}</p>
           )}
-          <div className="flex items-center gap-1 mt-1.5 text-xs text-violet-600">
+          <div className="flex items-center gap-1 mt-1.5 text-xs" style={{ color: '#0d9488' }}>
             <Clock className="w-3 h-3" />
             Due:{" "}
             {new Date(task.deadline).toLocaleString("en-US", {
@@ -177,13 +177,13 @@ function TaskCard({ task, subtasks }) {
           </div>
           {expanded && subtasks && subtasks.length > 0 && (
             <div className="mt-3 pt-3 border-t border-violet-200/40">
-              <p className="text-[10px] font-semibold text-violet-700 uppercase tracking-wider mb-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider mb-2" style={{ color: '#0d9488' }}>
                 Subtasks
               </p>
-              <div className="space-y-1.5 pl-3 border-l-2 border-violet-300">
+              <div className="space-y-1.5 pl-3 border-l-2" style={{ borderColor: '#5eead4' }}>
                 {subtasks.map((s) => (
                   <div key={s.subtask_id} className="flex items-center gap-2 text-xs text-slate-700">
-                    <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-slate-300' : 'bg-violet-400'}`} />
+                    <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-slate-300' : 'bg-teal-400'}`} />
                     <span className={s.status === 'completed' ? 'line-through text-slate-400' : ''}>
                       {s.title}
                     </span>
@@ -195,8 +195,8 @@ function TaskCard({ task, subtasks }) {
         </div>
       </div>
       {expanded && (
-        <div className="px-4 pb-3 border-t border-violet-100/50 pt-2 bg-violet-100/10 flex justify-end">
-          <Link to="/plan" className="text-xs font-medium text-violet-700 hover:underline">
+        <div className="px-4 pb-3 border-t pt-2 flex justify-end" style={{ borderColor: '#f0fdfa', background: '#f0fdfa20' }}>
+          <Link to="/plan" className="text-xs font-medium hover:underline" style={{ color: '#0d9488' }}>
             View on Plan Page →
           </Link>
         </div>
@@ -337,10 +337,10 @@ function EventCard({ event, subtasks }) {
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
                   Generated Subtasks
                 </p>
-                <div className="space-y-1.5 pl-3 border-l-2 border-violet-100">
+                <div className="space-y-1.5 pl-3 border-l-2" style={{ borderColor: '#5eead4' }}>
                   {subtasks.map((s) => (
                     <div key={s.subtask_id} className="flex items-center gap-2 text-xs text-slate-600">
-                      <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-slate-300' : 'bg-violet-400'}`} />
+                      <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-slate-300' : 'bg-teal-400'}`} />
                       <span className={s.status === 'completed' ? 'line-through text-slate-400' : ''}>
                         {s.title}
                       </span>
@@ -656,7 +656,7 @@ export default function CalendarPage() {
       <div className="p-6 md:p-8 space-y-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-bold text-slate-900">Calendar</h2>
+            <h2 className="text-3xl font-bold" style={{ color: '#0d9488' }}>Calendar</h2>
             <p className="text-sm text-slate-600 mt-1">
               {loading
                 ? "Loading…"
@@ -687,8 +687,9 @@ export default function CalendarPage() {
               className={
                 isConnected
                   ? "gap-2 border-slate-300 hover:bg-slate-50"
-                  : "gap-2 bg-slate-900 text-white hover:bg-slate-800"
+                  : "gap-2 text-white"
               }
+              style={!isConnected ? { background: '#0d9488' } : {}}
             >
               {syncing ? (
                 <Loader className="w-4 h-4 animate-spin" />
@@ -741,7 +742,8 @@ export default function CalendarPage() {
               <Button
                 onClick={handleSync}
                 disabled={syncing}
-                className="gap-2 bg-slate-900 text-white hover:bg-slate-800 mt-2"
+                className="gap-2 text-white mt-2"
+                style={{ background: '#0d9488' }}
               >
                 {syncing ? (
                   <Loader className="w-4 h-4 animate-spin" />
