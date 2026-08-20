@@ -1,3 +1,6 @@
+/* ── Google Fonts ──────────────────────────────────────────────────────── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -51,6 +54,16 @@
 }
 
 :root {
+    /* ── Momentum design tokens ──────────────────────────── */
+    --mo-bg:           #0a0604;
+    --mo-text:         #F3EBE0;
+    --mo-muted:        rgba(243, 235, 224, 0.62);
+    --mo-accent:       #FF9A4D;
+    --mo-accent-soft:  #FFC895;
+    --mo-accent-night: #7ADFD6;
+    --mo-danger:       #FF4D4D;
+    --mo-card-bg:      rgba(20, 12, 6, 0.5);
+    --mo-card-border:  rgba(255, 154, 77, 0.22);
     --background: oklch(0.975 0.003 80);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -167,4 +180,92 @@ input[type="checkbox"]:checked::after {
   border: 2px solid #111;
   border-top: none;
   border-left: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MOMENTUM BACKGROUND SYSTEM
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Keyframes ─────────────────────────────────────────────────────────── */
+@keyframes mo-travel {
+  0%   { width: 40px;  height: 40px;  margin: -20px 0 0 -20px;   opacity: 0; transform: translateZ(-500px); }
+  12%  { opacity: 1; }
+  88%  { opacity: 1; }
+  100% { width: 560px; height: 560px; margin: -280px 0 0 -280px; opacity: 0; transform: translateZ(300px); }
+}
+@keyframes mo-beamPulse {
+  0%, 100% { opacity: 0.15; }
+  50%       { opacity: 0.55; }
+}
+@keyframes mo-dash {
+  to { stroke-dashoffset: -400; }
+}
+
+/* ── Tunnel ─────────────────────────────────────────────────────────────── */
+.mo-tunnel-wrap {
+  position: absolute; top: 8%; right: -6%;
+  width: 640px; height: 640px;
+  perspective: 700px; opacity: 0.55;
+}
+@media (max-width: 860px) { .mo-tunnel-wrap { display: none; } }
+
+.mo-tunnel {
+  position: absolute; inset: 0;
+  transform-style: preserve-3d;
+}
+
+.mo-frame {
+  position: absolute; top: 50%; left: 50%;
+  border: 2px solid rgba(255,150,60,0.9);
+  box-shadow: 0 0 18px rgba(255,140,40,0.55), inset 0 0 14px rgba(255,140,40,0.35);
+  border-radius: 2px;
+  animation: mo-travel 4.8s linear infinite;
+}
+
+/* ── Night elements ─────────────────────────────────────────────────────── */
+.mo-beam-line {
+  animation: mo-beamPulse 3.4s ease-in-out infinite;
+}
+
+.mo-net-line {
+  stroke-dasharray: 4 3;
+  animation: mo-dash 30s linear infinite;
+}
+
+/* ── Circuit pattern (reused in day layer) ──────────────────────────────── */
+.mo-circuit {
+  position: absolute; inset: 0; opacity: 0.16;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cg fill='none' stroke='%23FF7A2E' stroke-width='1'%3E%3Cpath d='M10 0 V30 H40 V60 H10 V90 H50'/%3E%3Cpath d='M70 0 V20 H100 V50 H70 V80 H110 V120'/%3E%3Cpath d='M0 100 H30 V70 H60'/%3E%3Ccircle cx='40' cy='60' r='2.5' fill='%23FF7A2E'/%3E%3Ccircle cx='70' cy='80' r='2.5' fill='%23FF7A2E'/%3E%3Ccircle cx='30' cy='70' r='2.5' fill='%23FF7A2E'/%3E%3Ccircle cx='100' cy='50' r='2.5' fill='%23FF7A2E'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+
+/* ── Grain texture ──────────────────────────────────────────────────────── */
+.mo-grain {
+  position: fixed; inset: 0; pointer-events: none;
+  opacity: 0.05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ── Glass card ─────────────────────────────────────────────────────────── */
+.glass-card {
+  border-radius: 16px;
+  background: var(--mo-card-bg);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--mo-card-border);
+  box-shadow: 0 20px 50px -20px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.06);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-card { background: rgba(20, 12, 6, 0.88); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mo-frame      { animation: none !important; }
+  .mo-beam-line  { animation: none !important; opacity: 0.3; }
+  .mo-net-line   { animation: none !important; stroke-dashoffset: 0; }
+}
+
+/* ── Dashboard responsive ───────────────────────────────────────────────── */
+@media (max-width: 860px) {
+  .mo-dash-grid { grid-template-columns: 1fr !important; }
 }

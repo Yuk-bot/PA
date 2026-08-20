@@ -1,28 +1,29 @@
-// src/components/layout/DashboardLayout.jsx
-
-import { Navbar } from './Navbar';
+﻿// src/components/layout/DashboardLayout.jsx
+import { Navbar } from "./Navbar";
+import { MomentumBackground } from "./MomentumBackground";
 
 export function DashboardLayout({ children }) {
   return (
-    <div className="min-h-screen flex flex-col" style={{ background: 'oklch(0.975 0.003 80)' }}>
-      {/* Subtle dot background */}
-      <div
-        className="fixed inset-0 -z-10 pointer-events-none"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle, oklch(0.82 0.005 80) 1px, transparent 1px)',
-          backgroundSize: '28px 28px',
-          opacity: 0.45,
-        }}
-      />
+    <div
+      style={{
+        background: "#0a0604",
+        minHeight: "100vh",
+        position: "relative",
+        fontFamily: "'Inter', sans-serif",
+        color: "#F3EBE0",
+        overflowX: "hidden",
+      }}
+    >
+      {/* Fixed background layers — always in DOM, never unmount */}
+      <MomentumBackground />
 
-      {/* Top Navigation Bar */}
-      <Navbar />
-
-      {/* Page Content */}
-      <main className="flex-1 w-full">
-        {children}
-      </main>
+      {/* Content stack above background */}
+      <div style={{ position: "relative", zIndex: 10 }}>
+        <Navbar />
+        <main style={{ flex: 1, width: "100%" }}>
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
