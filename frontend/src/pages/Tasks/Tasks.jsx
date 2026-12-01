@@ -256,12 +256,13 @@ export default function Tasks() {
     'aria-expanded:bg-[rgba(255,154,77,0.18)] aria-expanded:text-[#FFE0C2] backdrop-blur-md transition-all';
 
   const dialogClass =
+    'sm:max-w-md p-6 gap-6 rounded-2xl [&_[data-slot=dialog-close]]:top-4 [&_[data-slot=dialog-close]]:right-4 ' +
     'bg-[rgba(20,12,6,0.94)] text-[#F3EBE0] ring-1 ring-[rgba(255,154,77,0.25)] backdrop-blur-xl ' +
     'shadow-[0_30px_60px_-20px_rgba(0,0,0,0.8)] [&_[data-slot=dialog-close]]:text-[rgba(243,235,224,0.6)] ' +
     '[&_[data-slot=dialog-close]:hover]:bg-[rgba(255,154,77,0.12)] [&_[data-slot=dialog-close]:hover]:text-[#FFC895]';
 
   const inputClass =
-    'border-[rgba(255,154,77,0.22)] bg-[rgba(255,255,255,0.04)] text-[#F3EBE0] [color-scheme:dark] ' +
+    'h-10 px-3 rounded-lg border-[rgba(255,154,77,0.22)] bg-[rgba(255,255,255,0.04)] text-[#F3EBE0] [color-scheme:dark] ' +
     'placeholder:text-[rgba(243,235,224,0.35)] focus-visible:border-[#FF9A4D] focus-visible:ring-[rgba(255,154,77,0.3)]';
 
   const menuClass =
@@ -277,7 +278,7 @@ export default function Tasks() {
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          className={`w-full justify-between font-normal border-[rgba(255,154,77,0.22)] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,154,77,0.10)] aria-expanded:bg-[rgba(255,154,77,0.10)] ${priorityTextClass(value)}`}
+          className={`w-full h-10 px-3 rounded-lg justify-between font-normal border-[rgba(255,154,77,0.22)] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,154,77,0.10)] aria-expanded:bg-[rgba(255,154,77,0.10)] ${priorityTextClass(value)}`}
         >
           <span className="flex items-center gap-2">
             <span
@@ -351,13 +352,13 @@ export default function Tasks() {
                 </Button>
               </DialogTrigger>
             <DialogContent className={dialogClass}>
-              <DialogHeader>
-                <DialogTitle className="text-[#F3EBE0]">Create New Task</DialogTitle>
+              <DialogHeader className="gap-1.5 pr-8 pb-5 border-b border-[rgba(255,154,77,0.14)]">
+                <DialogTitle className="text-lg font-semibold text-[#F3EBE0]">Create New Task</DialogTitle>
                 <DialogDescription className="text-[rgba(243,235,224,0.55)]">Add a new task to your list</DialogDescription>
               </DialogHeader>
-              <div className="space-y-4 pt-1">
+              <div className="flex flex-col gap-5">
                 {/* Title */}
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-2">
                   <label className={labelClass}>Title <span className="text-[#FF4D4D]">*</span></label>
                   <Input
                     placeholder="e.g. Finish project report"
@@ -370,13 +371,13 @@ export default function Tasks() {
                 </div>
 
                 {/* Priority */}
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-2">
                   <label className={labelClass}>Priority</label>
                   {renderPriorityPicker(newPriority, setNewPriority)}
                 </div>
 
                 {/* Deadline (optional) */}
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-2">
                   <label className={labelClass}>
                     Deadline <span className="text-[rgba(243,235,224,0.4)] font-normal">(optional)</span>
                   </label>
@@ -392,7 +393,7 @@ export default function Tasks() {
                 <Button
                   variant="accent"
                   onClick={handleAddTask}
-                  className="w-full h-9"
+                  className="w-full h-11 mt-1 rounded-lg text-[15px] font-semibold disabled:opacity-40"
                   disabled={!newTask.trim()}
                 >
                   Add Task
@@ -573,12 +574,12 @@ export default function Tasks() {
 
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
         <DialogContent className={dialogClass}>
-          <DialogHeader>
-            <DialogTitle className="text-[#F3EBE0]">Edit Task</DialogTitle>
+          <DialogHeader className="gap-1.5 pr-8 pb-5 border-b border-[rgba(255,154,77,0.14)]">
+            <DialogTitle className="text-lg font-semibold text-[#F3EBE0]">Edit Task</DialogTitle>
             <DialogDescription className="text-[rgba(243,235,224,0.55)]">Modify task details</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 pt-1">
-            <div className="space-y-1.5">
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-2">
               <label className={labelClass}>Title <span className="text-[#FF4D4D]">*</span></label>
               <Input
                 placeholder="e.g. Finish project report"
@@ -588,11 +589,11 @@ export default function Tasks() {
                 className={inputClass}
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-2">
               <label className={labelClass}>Priority</label>
               {renderPriorityPicker(editPriority, setEditPriority)}
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-2">
               <label className={labelClass}>Deadline</label>
               <Input
                 type="datetime-local"
@@ -604,7 +605,7 @@ export default function Tasks() {
             <Button
               variant="accent"
               onClick={handleSaveEdit}
-              className="w-full h-9"
+              className="w-full h-11 mt-1 rounded-lg text-[15px] font-semibold disabled:opacity-40"
               disabled={!editTitle.trim()}
             >
               Save Changes
