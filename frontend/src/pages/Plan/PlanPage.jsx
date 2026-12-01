@@ -95,9 +95,9 @@ function SummaryCard({ summary, planId }) {
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Total Tasks Planned", value: total_tasks, icon: Zap, color: "text-teal-600" },
-          { label: "Tasks scheduled completely", value: tasks_scheduled, icon: CheckCircle2, color: "text-emerald-600" },
-          { label: "Hours Scheduled", value: `${total_scheduled_hours}h`, icon: Clock, color: "text-teal-500" },
+          { label: "Total Tasks Planned", value: total_tasks, icon: Zap, color: "text-teal-800" },
+          { label: "Tasks scheduled completely", value: tasks_scheduled, icon: CheckCircle2, color: "text-emerald-700" },
+          { label: "Hours Scheduled", value: `${total_scheduled_hours}h`, icon: Clock, color: "text-teal-800" },
           { label: "Days Span", value: schedule_days_span || 1, icon: CalendarDays, color: "text-slate-600" },
         ].map(({ label, value, icon: Icon, color }) => (
           <Card key={label} className="p-4 border-slate-200/60 bg-white/80 backdrop-blur-sm">
@@ -112,7 +112,7 @@ function SummaryCard({ summary, planId }) {
 
       <div className="flex flex-wrap gap-3 text-sm">
         <span className="flex items-center gap-1.5 text-slate-600">
-          <Zap className="w-3.5 h-3.5 text-teal-500" />
+          <Zap className="w-3.5 h-3.5 text-teal-800" />
           {scheduled_subtasks} of {total_subtasks} subtasks scheduled
         </span>
         {breaks_inserted > 0 && (
@@ -227,7 +227,7 @@ function SortableSubtaskCard({ subtask, planId, taskId, token, onDeleted, onUpda
 
         <div className="flex-1 min-w-0">
           {parentTaskTitle && (
-            <p className="text-[10px] uppercase font-bold tracking-wider text-teal-600 mb-0.5">{parentTaskTitle}</p>
+            <p className="text-[10px] uppercase font-bold tracking-wider text-teal-900 mb-0.5">{parentTaskTitle}</p>
           )}
           {editing ? (
             <div className="space-y-1.5">
@@ -647,8 +647,7 @@ export default function PlanPage() {
       <div className="p-6 md:p-8 space-y-6 max-w-4xl mx-auto">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-bold text-slate-900 flex items-center gap-2">
-              <Zap className="w-7 h-7" style={{ color: '#0d9488' }} />
+            <h2 className="text-3xl font-bold text-white">
               Generated Plan
             </h2>
             <p className="text-sm text-slate-500 mt-1">
@@ -664,7 +663,7 @@ export default function PlanPage() {
                 size="sm"
                 onClick={handleRegenerate}
                 disabled={regenerating}
-                className="gap-2 border-slate-300"
+                className="gap-2 border-slate-300 text-white hover:text-white"
               >
                 {regenerating ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                 Regenerate

@@ -88,7 +88,7 @@ export default function CompleteProfile() {
       <Card className="w-full max-w-md border-slate-200/50 bg-white/70 backdrop-blur-sm">
         <div className="p-8 space-y-6">
           <div>
-            <h1 className="text-3xl font-bold" style={{ color: '#0d9488' }}>Complete Profile</h1>
+            <h1 className="text-3xl font-bold" style={{ color: '#134e4a' }}>Complete Profile</h1>
             <p className="text-sm text-slate-600 mt-1">
               Just a few more details to get started
             </p>

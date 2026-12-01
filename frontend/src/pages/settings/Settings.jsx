@@ -209,380 +209,351 @@ export default function Settings() {
     }
   };
 
+  const workingWindowHours = (() => {
+    if (!formData.workingHoursStart || !formData.workingHoursEnd) return null;
+    const [sh, sm] = formData.workingHoursStart.split(":").map(Number);
+    const [eh, em] = formData.workingHoursEnd.split(":").map(Number);
+    const diff = eh * 60 + em - (sh * 60 + sm);
+    if (!(diff > 0)) return null;
+    const hours = (diff / 60).toFixed(1);
+    return hours.endsWith(".0") ? parseInt(hours) : hours;
+  })();
+
   return (
     <main className="flex-1 overflow-y-auto">
-      <div className="p-6 md:p-8 space-y-8 max-w-2xl">
-        <div>
-          <h2 className="text-3xl font-bold" style={{ color: '#0d9488' }}>Settings</h2>
-          <p className="text-sm text-slate-600 mt-1">
+      <div className="p-6 md:p-8 space-y-6 max-w-3xl mx-auto">
+        <div className="pt-6">
+          <p style={EYEBROW_STYLE}>{"// system.config"}</p>
+          <h2
+            className="text-4xl font-extrabold text-balance"
+            style={{ color: "#F3EBE0", letterSpacing: "-0.03em" }}
+          >
+            My <span style={{ color: "#FF9A4D" }}>Settings</span>
+          </h2>
+          <p className="text-sm mt-2 text-[rgba(243,235,224,0.62)]">
             Manage your account and preferences
           </p>
         </div>
 
         {toast && (
           <div
-            className={`fixed top-4 right-4 z-50 flex items-center gap-2 p-4 rounded-lg shadow-lg border text-sm animate-in fade-in slide-in-from-top-4 duration-200 ${toast.type === "error"
-                ? "bg-red-50 border-red-200 text-red-800"
+            role="status"
+            className={`fixed top-20 right-4 z-50 flex items-center gap-2 px-4 py-3 rounded-[10px] shadow-lg border text-sm backdrop-blur-md animate-in fade-in slide-in-from-top-4 duration-200 ${
+              toast.type === "error"
+                ? "bg-[rgba(40,10,10,0.9)] border-[rgba(255,77,77,0.4)] text-[#FF8A8A]"
                 : toast.type === "info"
-                  ? "bg-blue-50 border-blue-200 text-blue-800"
-                  : "bg-teal-50 border-teal-200 text-teal-800"
-              }`}
+                  ? "bg-[rgba(30,18,8,0.9)] border-[rgba(255,154,77,0.4)] text-[#FFC895]"
+                  : "bg-[rgba(8,28,26,0.9)] border-[rgba(122,223,214,0.4)] text-[#A9EEE8]"
+            }`}
           >
             {toast.type === "error" ? (
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0" />
             ) : toast.type === "info" ? (
-              <Loader className="w-4 h-4 text-blue-600 shrink-0 animate-spin" />
+              <Loader className="w-4 h-4 shrink-0 animate-spin" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: '#0d9488' }} />
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#7ADFD6]" />
             )}
             <span>{toast.message}</span>
           </div>
         )}
 
         {error && (
-          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+          <div
+            role="alert"
+            className="flex items-center gap-2 px-4 py-3 rounded-[10px] text-sm backdrop-blur-md border border-[rgba(255,77,77,0.35)] bg-[rgba(255,77,77,0.10)] text-[#FF8A8A]"
+          >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
-          <div className="space-y-6">
-            <div className="flex items-center gap-3">
-              <User className="w-5 h-5" style={{ color: '#0d9488' }} />
-              <h3 className="font-semibold text-slate-900">Profile</h3>
+        <Card className={CARD}>
+          <SectionHeader icon={User} title="Profile" />
+          <Separator className={SEPARATOR} />
+
+          <div className="space-y-5">
+            <div>
+              <label htmlFor="settings-name" className={LABEL}>
+                Full Name
+              </label>
+              <Input
+                id="settings-name"
+                value={formData.name}
+                onChange={(e) => handleInputChange("name", e.target.value)}
+                placeholder="Your name"
+                className={INPUT}
+              />
             </div>
 
-            <Separator />
+            <div>
+              <label htmlFor="settings-email" className={LABEL}>
+                Email
+              </label>
+              <Input
+                id="settings-email"
+                type="email"
+                value={formData.email}
+                disabled
+                className={`${INPUT} disabled:opacity-70 disabled:bg-[rgba(255,255,255,0.02)] dark:disabled:bg-[rgba(255,255,255,0.02)] disabled:text-[rgba(243,235,224,0.6)]`}
+              />
+            </div>
 
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm font-medium text-slate-700">
-                  Full Name
-                </label>
-                <Input
-                  value={formData.name}
-                  onChange={(e) => handleInputChange("name", e.target.value)}
-                  className="mt-1.5 h-10 border-slate-300"
-                />
-              </div>
-
-              <div>
-                <label className="text-sm font-medium text-slate-700">
-                  Email
-                </label>
-                <Input
-                  type="email"
-                  value={formData.email}
-                  disabled
-                  className="mt-1.5 h-10 border-slate-300 bg-slate-50"
-                />
-              </div>
-
-              <div>
-                <label className="text-sm font-medium text-slate-700">
-                  Timezone
-                </label>
-                <Select
-                  value={formData.timezone}
-                  onValueChange={(val) => handleInputChange("timezone", val)}
-                >
-                  <SelectTrigger className="mt-1.5 h-10 border-slate-300">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="IST">IST (India)</SelectItem>
-                    <SelectItem value="UTC">UTC</SelectItem>
-                    <SelectItem value="EST">EST (US Eastern)</SelectItem>
-                    <SelectItem value="PST">PST (US Pacific)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium text-slate-700">
-                    Working Hours Start
-                  </label>
-                  <Input
-                    type="time"
-                    value={formData.workingHoursStart}
-                    onChange={(e) => handleInputChange("workingHoursStart", e.target.value)}
-                    className="mt-1.5 h-10 border-slate-300 bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-sm font-medium text-slate-700">
-                    Working Hours End
-                  </label>
-                  <Input
-                    type="time"
-                    value={formData.workingHoursEnd}
-                    onChange={(e) => handleInputChange("workingHoursEnd", e.target.value)}
-                    className="mt-1.5 h-10 border-slate-300 bg-white"
-                  />
-                </div>
-              </div>
-
-              {formData.workingHoursStart && formData.workingHoursEnd && (() => {
-                try {
-                  const [sh, sm] = formData.workingHoursStart.split(":").map(Number);
-                  const [eh, em] = formData.workingHoursEnd.split(":").map(Number);
-                  const diff = (eh * 60 + em) - (sh * 60 + sm);
-                  if (diff > 0) {
-                    const hours = (diff / 60).toFixed(1);
-                    return (
-                      <p className="text-xs text-slate-500 italic mt-1 bg-slate-50 p-2.5 rounded-md border border-slate-100">
-                        Active daily schedule window: {hours.endsWith(".0") ? parseInt(hours) : hours} hours
-                      </p>
-                    );
-                  }
-                } catch (e) {}
-                return null;
-              })()}
-
-              <Button
-                onClick={handleSaveProfile}
-                className="mt-4 font-semibold text-slate-900"
-                style={{ background: '#f5c518' }}
+            <div>
+              <label className={LABEL}>Timezone</label>
+              <Select
+                value={formData.timezone}
+                onValueChange={(val) => handleInputChange("timezone", val)}
               >
+                <SelectTrigger className={`${INPUT} w-full`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className={SELECT_CONTENT}>
+                  <SelectItem className={SELECT_ITEM} value="IST">IST (India)</SelectItem>
+                  <SelectItem className={SELECT_ITEM} value="UTC">UTC</SelectItem>
+                  <SelectItem className={SELECT_ITEM} value="EST">EST (US Eastern)</SelectItem>
+                  <SelectItem className={SELECT_ITEM} value="PST">PST (US Pacific)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="settings-start" className={LABEL}>
+                  Working Hours Start
+                </label>
+                <Input
+                  id="settings-start"
+                  type="time"
+                  value={formData.workingHoursStart}
+                  onChange={(e) => handleInputChange("workingHoursStart", e.target.value)}
+                  className={`${INPUT} [color-scheme:dark]`}
+                />
+              </div>
+              <div>
+                <label htmlFor="settings-end" className={LABEL}>
+                  Working Hours End
+                </label>
+                <Input
+                  id="settings-end"
+                  type="time"
+                  value={formData.workingHoursEnd}
+                  onChange={(e) => handleInputChange("workingHoursEnd", e.target.value)}
+                  className={`${INPUT} [color-scheme:dark]`}
+                />
+              </div>
+            </div>
+
+            {workingWindowHours !== null && (
+              <p className="flex items-center gap-2 text-xs text-[#FFC895] bg-[rgba(255,154,77,0.08)] px-3 py-2.5 rounded-lg border border-[rgba(255,154,77,0.2)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#FF9A4D] shrink-0" />
+                Active daily schedule window: {workingWindowHours} hours
+              </p>
+            )}
+
+            <div className="flex justify-end pt-1">
+              <Button variant="accent" onClick={handleSaveProfile} className="h-10 px-5 font-semibold">
                 Save Profile
               </Button>
             </div>
           </div>
         </Card>
 
-        <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
-          <div className="space-y-6">
-            <div className="flex items-center gap-3">
-              <Bell className="w-5 h-5" style={{ color: '#0d9488' }} />
-              <h3 className="font-semibold text-slate-900">Notifications</h3>
-            </div>
+        <Card className={CARD}>
+          <SectionHeader icon={Bell} title="Notifications" />
+          <Separator className={SEPARATOR} />
 
-            <Separator />
-
-            <div className="space-y-4">
-              {[
-                {
-                  label: "Email Notifications",
-                  description: "Receive email updates about tasks and reminders",
-                  key: "emailNotifications",
-                },
-                {
-                  label: "Push Notifications",
-                  description: "Get push notifications on your device",
-                  key: "pushNotifications",
-                },
-                {
-                  label: "Daily Summary",
-                  description: "Receive a daily summary of your productivity",
-                  key: "dailySummary",
-                },
-              ].map((pref) => (
-                <div
-                  key={pref.key}
-                  className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-50 transition-colors"
-                >
-                  <div className="flex-1">
-                    <p className="font-medium text-slate-900">{pref.label}</p>
-                    <p className="text-sm text-slate-600 mt-0.5">
-                      {pref.description}
-                    </p>
-                  </div>
-                  <Switch
-                    checked={preferences[pref.key]}
-                    onCheckedChange={(value) =>
-                      handlePreferenceChange(pref.key, value)
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        </Card>
-
-        <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
-          <div className="space-y-6">
-            <div className="flex items-center gap-3">
-              <Palette className="w-5 h-5" style={{ color: '#0d9488' }} />
-              <h3 className="font-semibold text-slate-900">Appearance</h3>
-            </div>
-
-            <Separator />
-
-            <div className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-50 transition-colors">
-              <div>
-                <p className="font-medium text-slate-900">Dark Mode</p>
-                <p className="text-sm text-slate-600 mt-0.5">
-                  Use dark theme for the app
-                </p>
-              </div>
-              <Switch
-                checked={preferences.darkMode}
-                onCheckedChange={(value) =>
-                  handlePreferenceChange("darkMode", value)
-                }
+          <div className="space-y-2">
+            {[
+              {
+                label: "Email Notifications",
+                description: "Receive email updates about tasks and reminders",
+                key: "emailNotifications",
+              },
+              {
+                label: "Push Notifications",
+                description: "Get push notifications on your device",
+                key: "pushNotifications",
+              },
+              {
+                label: "Daily Summary",
+                description: "Receive a daily summary of your productivity",
+                key: "dailySummary",
+              },
+            ].map((pref) => (
+              <PreferenceRow
+                key={pref.key}
+                label={pref.label}
+                description={pref.description}
+                checked={preferences[pref.key]}
+                onChange={(value) => handlePreferenceChange(pref.key, value)}
               />
-            </div>
+            ))}
           </div>
         </Card>
 
-        <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
-          <div className="space-y-6">
-            <div className="flex items-center gap-3">
-              <CalendarIcon className="w-5 h-5" style={{ color: '#0d9488' }} />
-              <h3 className="font-semibold text-slate-900">Google Calendar Integration</h3>
-            </div>
-
-            <Separator />
-
-            {isStatusLoading ? (
-              <div className="space-y-3 animate-pulse">
-                <div className="h-4 bg-slate-200 rounded w-1/4" />
-                <div className="h-10 bg-slate-100 rounded w-full" />
-              </div>
-            ) : isCalendarConnected ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-4 rounded-lg border border-slate-200/50 bg-slate-50/50">
-                  <div className="flex items-center gap-3">
-                    <CalendarIcon className="w-5 h-5 text-slate-600" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-slate-900">
-                          Google Calendar
-                        </p>
-                        <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                          Connected
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {connectedEmail}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDisconnect}
-                    className="text-red-600 border-red-200 hover:bg-red-50"
-                  >
-                    Disconnect
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-4 rounded-lg border border-slate-200/50">
-                  <div className="flex items-center gap-3">
-                    <CalendarIcon className="w-5 h-5 text-slate-400" />
-                    <div>
-                      <p className="font-medium text-slate-900">
-                        Google Calendar
-                      </p>
-                      <p className="text-sm text-slate-500">
-                        Sync your calendar events with PA
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    onClick={handleConnect}
-                    size="sm"
-                    className="font-semibold text-slate-900"
-                    style={{ background: '#f5c518' }}
-                  >
-                    Connect
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
+        <Card className={CARD}>
+          <SectionHeader icon={Palette} title="Appearance" />
+          <Separator className={SEPARATOR} />
+          <PreferenceRow
+            label="Dark Mode"
+            description="Use dark theme for the app"
+            checked={preferences.darkMode}
+            onChange={(value) => handlePreferenceChange("darkMode", value)}
+          />
         </Card>
 
-        <Card className="border-slate-200/50 bg-white/70 backdrop-blur-sm p-6">
-          <div className="space-y-6">
-            <div className="flex items-center gap-3">
-              <Mail className="w-5 h-5" style={{ color: '#0d9488' }} />
-              <h3 className="font-semibold text-slate-900">Gmail Integration</h3>
-            </div>
-
-            <Separator />
-
-            {isStatusLoading ? (
-              <div className="space-y-3 animate-pulse">
-                <div className="h-4 bg-slate-200 rounded w-1/4" />
-                <div className="h-10 bg-slate-100 rounded w-full" />
-              </div>
-            ) : isGmailConnected ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-4 rounded-lg border border-slate-200/50 bg-slate-50/50">
-                  <div className="flex items-center gap-3">
-                    <Mail className="w-5 h-5 text-slate-600" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-slate-900">Gmail</p>
-                        <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                          Connected
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {connectedEmail}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDisconnect}
-                    className="text-red-600 border-red-200 hover:bg-red-50"
-                  >
-                    Disconnect
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-5 rounded-lg border border-slate-200/50 bg-slate-50/30 gap-4">
-                  <div className="flex items-start gap-3">
-                    <Mail className="w-5 h-5 text-slate-400 mt-0.5" />
-                    <div>
-                      <p className="font-semibold text-slate-950 text-sm">
-                        Gmail Integration
-                      </p>
-                      <p className="text-xs text-slate-600 mt-1 max-w-sm">
-                        Allow PA to read Gmail to extract actionable task
-                        suggestions. This happens securely and completely
-                        locally.
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    onClick={handleConnect}
-                    size="sm"
-                    className="font-semibold text-slate-900 self-start sm:self-center"
-                    style={{ background: '#f5c518' }}
-                  >
-                    Connect Gmail
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
+        <Card className={CARD}>
+          <SectionHeader icon={CalendarIcon} title="Google Calendar Integration" />
+          <Separator className={SEPARATOR} />
+          {isStatusLoading ? (
+            <IntegrationSkeleton />
+          ) : (
+            <IntegrationRow
+              icon={CalendarIcon}
+              name="Google Calendar"
+              description="Sync your calendar events with PA"
+              connected={isCalendarConnected}
+              email={connectedEmail}
+              connectLabel="Connect"
+              onConnect={handleConnect}
+              onDisconnect={handleDisconnect}
+            />
+          )}
         </Card>
 
-        <Card className="border-red-200/50 bg-red-50/50 p-6">
-          <div className="space-y-6">
-            <h3 className="font-semibold text-red-900">Danger Zone</h3>
-            <Separator />
-            <Button
-              variant="outline"
-              className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
-            >
+        <Card className={CARD}>
+          <SectionHeader icon={Mail} title="Gmail Integration" />
+          <Separator className={SEPARATOR} />
+          {isStatusLoading ? (
+            <IntegrationSkeleton />
+          ) : (
+            <IntegrationRow
+              icon={Mail}
+              name="Gmail"
+              description="Allow PA to read Gmail to extract actionable task suggestions. This happens securely and completely locally."
+              connected={isGmailConnected}
+              email={connectedEmail}
+              connectLabel="Connect Gmail"
+              onConnect={handleConnect}
+              onDisconnect={handleDisconnect}
+            />
+          )}
+        </Card>
+
+        <Card className="glass-card p-6 md:p-7 gap-5 border-[rgba(255,77,77,0.3)]">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[rgba(255,77,77,0.12)] border border-[rgba(255,77,77,0.3)]">
+              <AlertCircle className="w-4 h-4 text-[#FF8A8A]" />
+            </div>
+            <h3 className="font-semibold text-[#FF8A8A]">Danger Zone</h3>
+          </div>
+          <Separator className="bg-[rgba(255,77,77,0.18)]" />
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-[rgba(243,235,224,0.6)]">
+              Permanently delete your account and all associated data.
+            </p>
+            <Button variant="outline" className={DANGER_BTN}>
               Delete Account
             </Button>
           </div>
         </Card>
       </div>
     </main>
+  );
+}
+
+const EYEBROW_STYLE = {
+  fontFamily: "'IBM Plex Mono', monospace",
+  fontSize: "11px",
+  fontWeight: 700,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: "rgba(255,190,140,0.75)",
+  marginBottom: "12px",
+};
+
+const CARD = "glass-card p-6 md:p-7 gap-5";
+const SEPARATOR = "bg-[rgba(255,154,77,0.16)]";
+const LABEL = "text-sm font-medium text-[rgba(243,235,224,0.82)]";
+const INPUT =
+  "mt-2 h-11 bg-[rgba(255,255,255,0.04)] border-[rgba(255,154,77,0.22)] text-[#F3EBE0] " +
+  "placeholder:text-[rgba(243,235,224,0.35)] focus-visible:ring-[rgba(255,154,77,0.35)] focus-visible:border-[rgba(255,154,77,0.6)]";
+const SELECT_CONTENT =
+  "bg-[rgba(20,12,6,0.97)] border-[rgba(255,154,77,0.25)] text-[#F3EBE0] backdrop-blur-xl";
+const SELECT_ITEM = "focus:bg-[rgba(255,154,77,0.14)] focus:text-[#FFE0C2]";
+const SWITCH =
+  "data-checked:bg-[#FF9A4D] data-unchecked:bg-[rgba(255,255,255,0.12)] dark:data-unchecked:bg-[rgba(255,255,255,0.12)] " +
+  "border border-[rgba(255,154,77,0.25)]";
+const DANGER_BTN =
+  "h-9 px-4 border-[rgba(255,77,77,0.35)] bg-[rgba(255,77,77,0.08)] text-[#FF8A8A] " +
+  "hover:bg-[rgba(255,77,77,0.16)] hover:text-[#FFB0B0] hover:border-[rgba(255,77,77,0.55)] backdrop-blur-md transition-colors self-start sm:self-center";
+
+function SectionHeader({ icon: Icon, title }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[rgba(255,154,77,0.12)] border border-[rgba(255,154,77,0.3)]">
+        <Icon className="w-4 h-4 text-[#FF9A4D]" />
+      </div>
+      <h3 className="font-semibold text-[#F3EBE0]">{title}</h3>
+    </div>
+  );
+}
+
+function PreferenceRow({ label, description, checked, onChange }) {
+  return (
+    <div className="flex items-center justify-between gap-4 p-3 rounded-lg hover:bg-[rgba(255,154,77,0.06)] transition-colors">
+      <div className="flex-1">
+        <p className="font-medium text-[#F3EBE0]">{label}</p>
+        <p className="text-sm text-[rgba(243,235,224,0.6)] mt-0.5">{description}</p>
+      </div>
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} className={SWITCH} />
+    </div>
+  );
+}
+
+function IntegrationSkeleton() {
+  return (
+    <div className="space-y-3 animate-pulse">
+      <div className="h-4 bg-[rgba(255,154,77,0.14)] rounded w-1/4" />
+      <div className="h-12 bg-[rgba(255,255,255,0.06)] rounded-lg w-full" />
+    </div>
+  );
+}
+
+function IntegrationRow({ icon: Icon, name, description, connected, email, connectLabel, onConnect, onDisconnect }) {
+  return (
+    <div
+      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border ${
+        connected
+          ? "border-[rgba(122,223,214,0.25)] bg-[rgba(122,223,214,0.05)]"
+          : "border-[rgba(255,154,77,0.18)] bg-[rgba(255,255,255,0.03)]"
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${connected ? "text-[#7ADFD6]" : "text-[rgba(243,235,224,0.45)]"}`} />
+        <div>
+          <div className="flex items-center gap-2">
+            <p className="font-medium text-[#F3EBE0]">{name}</p>
+            {connected && (
+              <span className="text-[10px] font-semibold bg-[rgba(122,223,214,0.12)] text-[#A9EEE8] border border-[rgba(122,223,214,0.35)] px-2 py-0.5 rounded-full">
+                Connected
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-[rgba(243,235,224,0.55)] mt-1 max-w-md leading-relaxed">
+            {connected ? email : description}
+          </p>
+        </div>
+      </div>
+      {connected ? (
+        <Button variant="outline" size="sm" onClick={onDisconnect} className={DANGER_BTN}>
+          Disconnect
+        </Button>
+      ) : (
+        <Button variant="accent" size="sm" onClick={onConnect} className="h-9 px-4 font-semibold self-start sm:self-center">
+          {connectLabel}
+        </Button>
+      )}
+    </div>
   );
 }
