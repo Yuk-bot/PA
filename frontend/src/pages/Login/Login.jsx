@@ -1,16 +1,79 @@
-
-
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-//import { useGoogleLogin } from '@react-oauth/google';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import { getAuth, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Mail, Eye, EyeOff, ArrowLeft } from 'lucide-react';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { AuthBackground, authInput, authLabel, authPrimaryBtn, authGhostBtn } from '@/components/layout/AuthShell';
+
+const mono = { fontFamily: "'IBM Plex Mono', monospace" };
+
+const AGENDA = [
+  { time: '09:00', title: 'Deep work', note: 'Finalize architecture', active: true },
+  { time: '11:30', title: 'Review roadmap', note: 'Q4 priorities' },
+  { time: '14:00', title: 'Weekly sync', note: 'Team check-in' },
+  { time: '16:30', title: 'Plan tomorrow', note: 'Ten quiet minutes' },
+];
+
+function HeroPanel() {
+  return (
+    <div
+      className="relative hidden lg:flex flex-col justify-between overflow-hidden px-16 py-16"
+      style={{ background: '#0a0a0a', borderRight: '1px solid rgba(255,255,255,0.06)' }}
+    >
+      <div
+        className="absolute inset-0"
+        aria-hidden="true"
+        style={{ background: 'radial-gradient(ellipse at 20% 100%, rgba(255,140,66,0.10), transparent 60%)' }}
+      />
+
+      <p className="relative text-xs tracking-[0.2em] uppercase" style={{ ...mono, color: 'var(--mo-muted)' }}>
+        Today
+      </p>
+
+      <ol className="relative max-w-sm" aria-label="Example day plan">
+        {AGENDA.map((item, i) => (
+          <li key={item.time} className="relative flex gap-6 pb-10 last:pb-0">
+            {i < AGENDA.length - 1 && (
+              <span
+                className="absolute left-[67px] top-3 bottom-0 w-px"
+                aria-hidden="true"
+                style={{ background: 'rgba(255,255,255,0.1)' }}
+              />
+            )}
+            <span
+              className="w-12 pt-0.5 text-sm tabular-nums"
+              style={{ ...mono, color: item.active ? '#FFC895' : 'var(--mo-muted)' }}
+            >
+              {item.time}
+            </span>
+            <span
+              className="relative mt-1.5 h-2 w-2 shrink-0 rounded-full"
+              aria-hidden="true"
+              style={{
+                background: item.active ? '#FF8C42' : '#0a0a0a',
+                border: item.active ? 'none' : '1px solid rgba(255,255,255,0.3)',
+              }}
+            />
+            <div>
+              <p className="text-base" style={{ color: item.active ? 'var(--mo-text)' : 'rgba(243,235,224,0.6)' }}>
+                {item.title}
+              </p>
+              <p className="text-sm mt-0.5" style={{ color: 'var(--mo-muted)', opacity: item.active ? 1 : 0.7 }}>
+                {item.note}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <p className="relative text-2xl leading-snug max-w-sm" style={{ color: 'var(--mo-text)', fontFamily: "'Instrument Serif', Georgia, serif" }}>
+        One clear order of work. Everything else waits its turn.
+      </p>
+    </div>
+  );
+}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -19,26 +82,12 @@ export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState({});
-
-  // Form state
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-  });
+  const [formData, setFormData] = useState({ email: '', password: '' });
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-    // Clear error for this field when user starts typing
-    if (errors[name]) {
-      setErrors((prev) => ({
-        ...prev,
-        [name]: '',
-      }));
-    }
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
   };
 
   const handleEmailLogin = async (e) => {
@@ -47,7 +96,6 @@ export default function Login() {
     setErrors({});
 
     try {
-      // Validation
       if (!formData.email) {
         setErrors({ email: 'Email is required' });
         setIsLoading(false);
@@ -59,25 +107,12 @@ export default function Login() {
         return;
       }
 
-      // Sign in with email and password
-      const userCredential = await signInWithEmailAndPassword(
-        auth,
-        formData.email,
-        formData.password
-      );
-
-      // Get Firebase ID token
+      const userCredential = await signInWithEmailAndPassword(auth, formData.email, formData.password);
       const idToken = await userCredential.user.getIdToken();
-
-      // Store token
       localStorage.setItem('token', idToken);
-
-      // Redirect to dashboard
       navigate('/dashboard');
     } catch (error) {
       const errorMessage = error.message || 'Login failed';
-
-      // Firebase error messages
       if (error.code === 'auth/user-not-found') {
         setErrors({ email: 'No account found with this email' });
       } else if (error.code === 'auth/wrong-password') {
@@ -89,205 +124,132 @@ export default function Login() {
       } else {
         setErrors({ general: errorMessage });
       }
-
       console.error('Login error:', error);
     } finally {
       setIsLoading(false);
     }
   };
 
-
- 
-
-
-const handleGoogleLogin = async () => {
-  try {
-    setIsLoading(true);
-    setErrors({});
-
-    const auth = getAuth();
-    const provider = new GoogleAuthProvider();
-
-    // Sign in with Google popup
-    const result = await signInWithPopup(auth, provider);
-
-    // Get Firebase ID token
-    const idToken = await result.user.getIdToken();
-
-    // Store token
-    localStorage.setItem('token', idToken);
-
-    // Redirect to dashboard
-    navigate('/dashboard');
-  } catch (error) {
-    console.error('Google login error:', error);
-    setErrors({
-      general: error.message || 'Google login failed. Please try again.',
-    });
-  } finally {
-    setIsLoading(false);
-  }
-};
+  const handleGoogleLogin = async () => {
+    try {
+      setIsLoading(true);
+      setErrors({});
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(getAuth(), provider);
+      const idToken = await result.user.getIdToken();
+      localStorage.setItem('token', idToken);
+      navigate('/dashboard');
+    } catch (error) {
+      console.error('Google login error:', error);
+      setErrors({ general: error.message || 'Google login failed. Please try again.' });
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#FAFAF8] flex items-center justify-center p-4 relative">
-      {/* Background Grid */}
-      <svg
-        className="fixed inset-0 -z-10 w-full h-full opacity-[0.08] pointer-events-none"
-        xmlns="http://www.w3.org/2000/svg"
-        preserveAspectRatio="none"
-      >
-        <defs>
-          <pattern
-            id="login-grid"
-            width="40"
-            height="40"
-            patternUnits="userSpaceOnUse"
+    <div style={{ background: '#0a0604', minHeight: '100vh', position: 'relative', fontFamily: "'Inter', sans-serif", color: '#F3EBE0', overflowX: 'hidden' }}>
+      <AuthBackground />
+
+      <div className="relative grid lg:grid-cols-2 min-h-screen" style={{ zIndex: 10 }}>
+        <HeroPanel />
+
+        <main className="relative flex items-center justify-center px-6 py-16">
+          <Link
+            to="/"
+            aria-label="Back to home"
+            className="absolute top-6 left-6 p-2 rounded-lg hover:bg-white/10 transition-colors"
+            style={{ color: 'var(--mo-muted)' }}
           >
-            <path
-              d="M 40 0 L 0 0 0 40"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="0.5"
-              className="text-slate-900"
-            />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#login-grid)" />
-      </svg>
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
 
-      {/* Back Button */}
-      <Link
-        to="/"
-        className="absolute top-6 left-6 p-2 rounded-lg hover:bg-slate-100 transition-colors"
-      >
-        <ArrowLeft className="w-5 h-5 text-slate-600 hover:text-slate-900" />
-      </Link>
-
-      {/* Login Card */}
-      <Card className="w-full max-w-md border-slate-200/50 bg-white/70 backdrop-blur-sm">
-        <div className="p-8 space-y-6">
-          {/* Header */}
-          <div>
-            <h1 className="text-3xl font-bold text-slate-900">Welcome Back</h1>
-            <p className="text-sm text-slate-600 mt-1">
-              Sign in to your PA account
-            </p>
-          </div>
-
-          {/* General Error */}
-          {errors.general && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
-              <p className="text-sm text-red-700">{errors.general}</p>
+          <div className="w-full max-w-sm">
+            <div className="mb-8 text-center">
+              <h1 className="text-3xl font-bold tracking-tight" style={{ color: 'var(--mo-text)' }}>Welcome Back</h1>
+              <p className="text-sm mt-2" style={{ color: 'var(--mo-muted)' }}>Sign in to your PA account</p>
             </div>
-          )}
 
-          {/* Google Sign In Button */}
-          
-<Button
-  onClick={handleGoogleLogin}
-  disabled={isLoading}
-  variant="outline"
-  className="w-full h-10 border-slate-300 hover:bg-slate-50"
->
-  <Mail className="w-4 h-4 mr-2" />
-  Continue with Google
-</Button>
-
-          {/* Divider */}
-          <div className="relative">
-            <Separator />
-            <span className="absolute left-1/2 -translate-x-1/2 -top-2.5 bg-white px-2 text-xs text-slate-500">
-              OR
-            </span>
-          </div>
-
-          {/* Email/Password Form */}
-          <form onSubmit={handleEmailLogin} className="space-y-4">
-            {/* Email */}
-            <div>
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                placeholder="you@example.com"
-                value={formData.email}
-                onChange={handleInputChange}
-                disabled={isLoading}
-                className="mt-1.5 h-10 border-slate-300"
-                autoFocus
-              />
-              {errors.email && (
-                <p className="text-xs text-red-600 mt-1">{errors.email}</p>
+            <div className="space-y-6">
+              {errors.general && (
+                <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10">
+                  <p className="text-sm text-red-300">{errors.general}</p>
+                </div>
               )}
-            </div>
 
-            {/* Password */}
-            <div>
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password">Password</Label>
-                <Link
-                  to="/forgot-password"
-                  className="text-xs text-slate-600 hover:text-slate-900 transition-colors"
-                >
-                  Forgot?
+              <form onSubmit={handleEmailLogin} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="email" className={authLabel}>Email</Label>
+                  <Input
+                    id="email"
+                    name="email"
+                    type="email"
+                    placeholder="The one you signed up with"
+                    value={formData.email}
+                    onChange={handleInputChange}
+                    disabled={isLoading}
+                    className={authInput}
+                    autoFocus
+                  />
+                  {errors.email && <p className="text-xs text-red-400">{errors.email}</p>}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password" className={authLabel}>Password</Label>
+                    <Link to="/forgot-password" className="text-xs hover:underline" style={{ color: 'var(--mo-muted)' }}>
+                      Forgot password?
+                    </Link>
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="Your secret handshake"
+                      value={formData.password}
+                      onChange={handleInputChange}
+                      disabled={isLoading}
+                      className={`${authInput} pr-10`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      disabled={isLoading}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white disabled:opacity-50"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {errors.password && <p className="text-xs text-red-400">{errors.password}</p>}
+                </div>
+
+                <Button type="submit" disabled={isLoading} className={`${authPrimaryBtn} mt-2`}>
+                  {isLoading ? 'Signing in...' : 'Sign In'}
+                </Button>
+              </form>
+
+              <div className="flex items-center gap-3">
+                <span className="h-px flex-1 bg-white/10" />
+                <span className="text-xs font-medium" style={{ color: 'var(--mo-muted)' }}>or</span>
+                <span className="h-px flex-1 bg-white/10" />
+              </div>
+
+              <Button onClick={handleGoogleLogin} disabled={isLoading} type="button" className={authGhostBtn}>
+                Sign in with Google
+              </Button>
+
+              <p className="text-center text-sm" style={{ color: 'var(--mo-muted)' }}>
+                New to PA?{' '}
+                <Link to="/signup" className="font-medium hover:underline" style={{ color: 'var(--mo-accent-soft)' }}>
+                  Create account
                 </Link>
-              </div>
-              <div className="relative mt-1.5">
-                <Input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={formData.password}
-                  onChange={handleInputChange}
-                  disabled={isLoading}
-                  className="h-10 border-slate-300 pr-10"
-                  onKeyPress={(e) =>
-                    e.key === 'Enter' && !isLoading && handleEmailLogin(e)
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  disabled={isLoading}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 disabled:opacity-50"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="text-xs text-red-600 mt-1">{errors.password}</p>
-              )}
+              </p>
             </div>
-
-            {/* Sign In Button */}
-            <Button
-              type="submit"
-              disabled={isLoading}
-              className="w-full h-10 bg-slate-900 text-white hover:bg-slate-800 mt-6"
-            >
-              {isLoading ? 'Signing in...' : 'Sign In'}
-            </Button>
-          </form>
-
-          {/* Signup Link */}
-          <p className="text-center text-sm text-slate-600">
-            Don't have an account?{' '}
-            <Link
-              to="/signup"
-              className="font-medium text-slate-900 hover:text-slate-700 transition-colors"
-            >
-              Sign up
-            </Link>
-          </p>
-        </div>
-      </Card>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

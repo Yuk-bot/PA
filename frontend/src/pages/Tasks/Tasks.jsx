@@ -361,7 +361,7 @@ export default function Tasks() {
                 <div className="flex flex-col gap-2">
                   <label className={labelClass}>Title <span className="text-[#FF4D4D]">*</span></label>
                   <Input
-                    placeholder="e.g. Finish project report"
+                    placeholder="What needs to get done today?"
                     value={newTask}
                     onChange={(e) => setNewTask(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleAddTask()}
@@ -518,7 +518,7 @@ export default function Tasks() {
                       </Button>
                     )}
                     {isExpanded && subtasks.length > 0 && (
-                      <div className="mt-2 pl-3 border-l-2 space-y-1.5 animate-fadeIn" style={{ borderColor: 'rgba(255,154,77,0.4)' }}>
+                      <div className="mt-2 px-3 py-2 rounded-lg space-y-1.5 animate-fadeIn" style={{ background: 'rgba(255,255,255,0.04)' }}>
                         {subtasks.map((s) => (
                           <div key={s.subtask_id} className="flex items-center gap-2 text-xs" style={{ color: 'rgba(243,235,224,0.7)' }}>
                             <div
@@ -582,7 +582,7 @@ export default function Tasks() {
             <div className="flex flex-col gap-2">
               <label className={labelClass}>Title <span className="text-[#FF4D4D]">*</span></label>
               <Input
-                placeholder="e.g. Finish project report"
+                placeholder="What needs to get done today?"
                 value={editTitle}
                 onChange={(e) => setEditTitle(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSaveEdit()}

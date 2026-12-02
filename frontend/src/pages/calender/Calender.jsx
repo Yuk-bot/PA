@@ -152,7 +152,7 @@ function TaskCard({ task, subtasks }) {
       : "text-[#FFC895] bg-[rgba(255,154,77,0.12)] border-[rgba(255,154,77,0.35)]";
 
   return (
-    <Card className="glass-card overflow-hidden transition-all duration-200 hover:border-[rgba(255,154,77,0.4)]" style={{ borderLeft: '3px solid #FF9A4D' }}>
+    <Card className="glass-card overflow-hidden transition-all duration-200 hover:border-[rgba(255,154,77,0.4)]">
       <div className="p-4 flex items-start gap-3 cursor-pointer select-none" onClick={() => setExpanded(p => !p)}>
         <CheckSquare className="w-4 h-4 mt-0.5 shrink-0" style={{ color: '#FF9A4D' }} />
         <div className="flex-1 min-w-0">
@@ -184,7 +184,7 @@ function TaskCard({ task, subtasks }) {
               <p className="text-[10px] font-semibold uppercase tracking-wider mb-2" style={{ color: '#FFC895' }}>
                 Subtasks
               </p>
-              <div className="space-y-1.5 pl-3 border-l-2" style={{ borderColor: 'rgba(255,154,77,0.4)' }}>
+              <div className="space-y-1.5 px-3 py-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)' }}>
                 {subtasks.map((s) => (
                   <div key={s.subtask_id} className="flex items-center gap-2 text-xs text-[rgba(243,235,224,0.85)]">
                     <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-[rgba(243,235,224,0.3)]' : 'bg-[#FF9A4D]'}`} />
@@ -341,7 +341,7 @@ function EventCard({ event, subtasks }) {
                 <p className="text-xs font-semibold text-[rgba(243,235,224,0.55)] uppercase tracking-wider mb-2">
                   Generated Subtasks
                 </p>
-                <div className="space-y-1.5 pl-3 border-l-2" style={{ borderColor: 'rgba(255,154,77,0.4)' }}>
+                <div className="space-y-1.5 px-3 py-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)' }}>
                   {subtasks.map((s) => (
                     <div key={s.subtask_id} className="flex items-center gap-2 text-xs text-[rgba(243,235,224,0.7)]">
                       <div className={`w-1 h-1 rounded-full ${s.status === 'completed' ? 'bg-[rgba(243,235,224,0.3)]' : 'bg-[#FF9A4D]'}`} />
@@ -812,7 +812,7 @@ export default function CalendarPage() {
                           return <TaskCard key={`task-${item.id}`} task={item} subtasks={taskSubtasks} />;
                         } else if (item.itemType === "scheduled_subtask") {
                           return (
-                            <Card key={`subtask-${item.id}`} className="glass-card transition-all duration-200 p-4 hover:border-[rgba(122,223,214,0.4)]" style={{ borderLeft: '3px solid #7ADFD6' }}>
+                            <Card key={`subtask-${item.id}`} className="glass-card transition-all duration-200 p-4 hover:border-[rgba(122,223,214,0.4)]">
                               <div className="flex items-start gap-3">
                                 <CheckCircle2 className={`w-4 h-4 mt-0.5 shrink-0 ${item.status === 'completed' ? 'text-[rgba(122,223,214,0.45)]' : 'text-[#7ADFD6]'}`} />
                                 <div className="flex-1 min-w-0">

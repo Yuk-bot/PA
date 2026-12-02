@@ -418,7 +418,7 @@ function TaskPlanCard({ taskPlan, planId, token, onReorder, onMutate, plan }) {
   const priorityStyle = PRIORITY_STYLES[taskPlan.task_priority] || PRIORITY_STYLES.medium;
 
   return (
-    <Card className={`border-slate-200/60 overflow-hidden transition-all ${!taskPlan.can_complete_on_time ? "border-l-4 border-l-red-400" : "border-l-4 border-l-teal-400"
+    <Card className={`overflow-hidden transition-all shadow-sm ${!taskPlan.can_complete_on_time ? "border-red-200" : "border-slate-200/60"
       }`}>
       <div
         className="p-4 flex items-start justify-between gap-3 cursor-pointer select-none hover:bg-slate-50/60 transition-colors"
