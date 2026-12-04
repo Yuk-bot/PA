@@ -345,6 +345,11 @@ def _validate_model_schedule(
         for task_index, task_plan in enumerate(task_plans)
         for subtask_index, subtask in enumerate(task_plan.subtasks)
     }
+    subtasks_by_key = {
+        (task_plan.task_id, subtask.subtask_id): subtask
+        for task_plan in task_plans
+        for subtask in task_plan.subtasks
+    }
     placement_counts = {key: 0 for key in subtask_positions}
     ordered_placements = []
 
@@ -369,8 +374,18 @@ def _validate_model_schedule(
             start = datetime.fromisoformat(item["start"].replace("Z", "+00:00")).replace(
                 tzinfo=None
             )
+            end = datetime.fromisoformat(item["end"].replace("Z", "+00:00")).replace(
+                tzinfo=None
+            )
         except (KeyError, AttributeError, TypeError, ValueError):
             continue
+        expected_minutes = subtasks_by_key[key].estimated_minutes
+        actual_minutes = (end - start).total_seconds() / 60
+        if actual_minutes != expected_minutes:
+            conflicts.append(
+                f"subtask {subtask_id} duration must match its estimated "
+                f"{expected_minutes} minutes"
+            )
         task_index, subtask_index = subtask_positions[key]
         ordered_placements.append((start, task_index, subtask_index, task_id, subtask_id))
 
@@ -437,8 +452,8 @@ def _global_plan_from_model_schedule(
             scheduled_subtasks.append(
                 subtask.model_copy(
                     update={
-                        "scheduled_start": placement["start"],
-                        "scheduled_end": placement["end"],
+                        "scheduled_start": start.isoformat(),
+                        "scheduled_end": end.isoformat(),
                     }
                 )
             )
