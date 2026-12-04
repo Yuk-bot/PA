@@ -392,6 +392,7 @@ export default function CalendarPage() {
   const [isGmailConnected, setIsGmailConnected] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [isGmailSyncing, setIsGmailSyncing] = useState(false);
+  const [gmailRunProgress, setGmailRunProgress] = useState(null);
 
   const oauthConnected = searchParams.get("calendar_connected");
   const oauthError = searchParams.get("error");
@@ -546,9 +547,18 @@ export default function CalendarPage() {
   const handleGmailSync = async (deep = false) => {
     if (!token) return;
     setIsGmailSyncing(true);
+    setGmailRunProgress("Starting inbox sync...");
     setError(null);
     try {
-      const res = await syncGmail(token, deep);
+      const res = await syncGmail(token, deep, (event) => {
+        if (event.type === "agent_started") {
+          setGmailRunProgress(`Running ${event.agent}...`);
+        } else if (event.type === "agent_completed") {
+          setGmailRunProgress(`Completed ${event.agent}.`);
+        } else {
+          setGmailRunProgress("Finishing inbox sync...");
+        }
+      });
       if (res.success) {
         const suggs = await getGmailSuggestions(token);
         setSuggestions(suggs.suggestions || []);
@@ -561,6 +571,7 @@ export default function CalendarPage() {
       setError(err.message || "Gmail sync failed");
     } finally {
       setIsGmailSyncing(false);
+      setGmailRunProgress(null);
     }
   };
 
@@ -937,6 +948,12 @@ export default function CalendarPage() {
                   </div>
 
                   <Separator className="bg-[rgba(255,154,77,0.14)]" />
+
+                  {gmailRunProgress && (
+                    <p className="text-xs text-[#FFC895]" role="status" aria-live="polite">
+                      {gmailRunProgress}
+                    </p>
+                  )}
 
                   {suggestions.length > 0 ? (
                     <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">

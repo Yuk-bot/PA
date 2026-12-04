@@ -492,11 +492,26 @@ export default function PlanPage() {
   const [regenerating, setRegenerating] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const [workflowProgress, setWorkflowProgress] = useState(null);
   const [reorderNotice, setReorderNotice] = useState(false);
 
   const flash = (msg) => {
     setSuccess(msg);
     setTimeout(() => setSuccess(null), 4000);
+  };
+
+  const updateWorkflowProgress = (event) => {
+    if (event.type === "agent_started") {
+      setWorkflowProgress(`Running ${event.agent}...`);
+    } else if (event.type === "workflow_started") {
+      setWorkflowProgress(`Starting ${(event.workflow || "workflow").replace(/_/g, " ")}...`);
+    } else if (event.type === "agent_completed") {
+      setWorkflowProgress(`Completed ${event.agent}.`);
+    } else if (event.type === "agent_failed") {
+      setWorkflowProgress(`Failed ${event.agent}.`);
+    } else {
+      setWorkflowProgress("Finishing workflow...");
+    }
   };
 
   const loadPlan = useCallback(async () => {
@@ -518,28 +533,32 @@ export default function PlanPage() {
   const handleGenerate = async () => {
     setGenerating(true);
     setError(null);
+    setWorkflowProgress("Starting plan generation...");
     try {
-      const result = await generatePlan(token);
+      const result = await generatePlan(token, updateWorkflowProgress);
       setPlan(result.plan);
       flash("Plan generated successfully!");
     } catch (err) {
       setError(err.message || "Failed to generate plan");
     } finally {
       setGenerating(false);
+      setWorkflowProgress(null);
     }
   };
 
   const handleGenerateSubtasks = async () => {
     setGeneratingSubtasks(true);
     setError(null);
+    setWorkflowProgress("Starting subtask generation...");
     try {
-      const result = await generateSubtasks(token);
+      const result = await generateSubtasks(token, updateWorkflowProgress);
       setPlan(result.plan);
       flash("Subtasks generated! Now generate your plan to schedule them.");
     } catch (err) {
       setError(err.message || "Failed to generate subtasks");
     } finally {
       setGeneratingSubtasks(false);
+      setWorkflowProgress(null);
     }
   };
 
@@ -547,14 +566,16 @@ export default function PlanPage() {
     if (!plan) return;
     setSchedulingPlan(true);
     setError(null);
+    setWorkflowProgress("Starting schedule generation...");
     try {
-      const result = await schedulePlan(token, plan.plan_id);
+      const result = await schedulePlan(token, plan.plan_id, updateWorkflowProgress);
       setPlan(result.plan);
       flash("Plan scheduled successfully!");
     } catch (err) {
       setError(err.message || "Failed to schedule plan");
     } finally {
       setSchedulingPlan(false);
+      setWorkflowProgress(null);
     }
   };
 
@@ -563,14 +584,16 @@ export default function PlanPage() {
     setRegenerating(true);
     setError(null);
     setReorderNotice(false);
+    setWorkflowProgress("Starting schedule regeneration...");
     try {
-      const result = await regeneratePlan(token, plan.plan_id);
+      const result = await regeneratePlan(token, plan.plan_id, updateWorkflowProgress);
       setPlan(result.plan);
       flash("Schedule regenerated!");
     } catch (err) {
       setError(err.message || "Failed to regenerate");
     } finally {
       setRegenerating(false);
+      setWorkflowProgress(null);
     }
   };
 
@@ -586,14 +609,16 @@ export default function PlanPage() {
     if (!plan) return;
     setGeneratingMixed(true);
     setError(null);
+    setWorkflowProgress("Starting engagement schedule...");
     try {
-      await generateMixedSchedule(token);
+      await generateMixedSchedule(token, updateWorkflowProgress);
       await loadPlan();
       flash("Engagement schedule generated successfully!");
     } catch (err) {
       setError(err.message || "Failed to generate mixed schedule");
     } finally {
       setGeneratingMixed(false);
+      setWorkflowProgress(null);
     }
   };
 
@@ -703,6 +728,12 @@ export default function PlanPage() {
           <div className="flex items-center gap-2 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-300 text-sm">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {success}
+          </div>
+        )}
+
+        {workflowProgress && (
+          <div className="text-sm text-[#FFC895]" role="status" aria-live="polite">
+            {workflowProgress}
           </div>
         )}
 

@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
+from uuid import uuid4
 from middleware.auth import verify_token
 from agents.planning.plan_store import get_latest_plan
-from agent_runtime.execution.engine import ExecutionEngine
-from agents.planning.engagement_agent import EngagementPlanningAgent
+from agent_runtime.orchestrator.root import get_current_run_id, get_root_orchestrator
 
 router = APIRouter(prefix="/api/schedule", tags=["Schedule"])
 
@@ -13,17 +13,13 @@ async def get_schedule(user=Depends(verify_token)):
     if not plan:
         raise HTTPException(status_code=404, detail="No plan found")
     if not plan.mixed_task_plans and plan.task_plans:
-        engine = ExecutionEngine()
-        agent = EngagementPlanningAgent()
-        res = await engine.execute_agent(
-            agent=agent,
+        res = await get_root_orchestrator().execute_workflow(
+            app_name="personal_assistant",
             user_id=uid,
             session_id=plan.plan_id,
             input_data={"plan_id": plan.plan_id},
-            state_data={},
-            working_memory={},
-            session_memory={},
-            long_term_memory={}
+            workflow="mixed_schedule",
+            run_id=get_current_run_id() or str(uuid4()),
         )
         if res.success:
             plan = get_latest_plan(uid)
@@ -39,17 +35,13 @@ async def get_mixed_schedule(user=Depends(verify_token)):
     if not plan:
         raise HTTPException(status_code=404, detail="No plan found")
     if not plan.mixed_task_plans and plan.task_plans:
-        engine = ExecutionEngine()
-        agent = EngagementPlanningAgent()
-        res = await engine.execute_agent(
-            agent=agent,
+        res = await get_root_orchestrator().execute_workflow(
+            app_name="personal_assistant",
             user_id=uid,
             session_id=plan.plan_id,
             input_data={"plan_id": plan.plan_id},
-            state_data={},
-            working_memory={},
-            session_memory={},
-            long_term_memory={}
+            workflow="mixed_schedule",
+            run_id=get_current_run_id() or str(uuid4()),
         )
         if res.success:
             plan = get_latest_plan(uid)
@@ -63,17 +55,13 @@ async def generate_mixed_schedule(user=Depends(verify_token)):
     plan = get_latest_plan(uid)
     if not plan:
         raise HTTPException(status_code=404, detail="No plan found")
-    engine = ExecutionEngine()
-    agent = EngagementPlanningAgent()
-    res = await engine.execute_agent(
-        agent=agent,
+    res = await get_root_orchestrator().execute_workflow(
+        app_name="personal_assistant",
         user_id=uid,
         session_id=plan.plan_id,
         input_data={"plan_id": plan.plan_id},
-        state_data={},
-        working_memory={},
-        session_memory={},
-        long_term_memory={}
+        workflow="mixed_schedule",
+        run_id=get_current_run_id() or str(uuid4()),
     )
     if not res.success:
         raise HTTPException(status_code=500, detail=res.error or "Failed to generate mixed schedule")

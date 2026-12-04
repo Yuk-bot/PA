@@ -9,8 +9,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel
 
-from agent_runtime.execution.engine import ExecutionEngine
-from agent_runtime.schemas.models import ExecutionContext, ExecutionMetadata
+from agent_runtime.orchestrator.root import get_current_run_id, get_root_orchestrator
 from agents.inbox.schemas import IIAOutput
 from agents.inbox.suggestion_service import (
     dismiss_suggestion,
@@ -23,7 +22,6 @@ import datetime
 logger = logging.getLogger("api.inbox")
 
 router = APIRouter(prefix="/api/inbox", tags=["Inbox"])
-_engine = ExecutionEngine()
 
 
 
@@ -87,25 +85,20 @@ async def trigger_inbox_sync(
     print(f"API INBOX SYNC TRIGGERED for user: {user.get('uid')}")
     uid = user["uid"]
     session_id = f"inbox_sync_{uid}"
-    execution_id = str(uuid4())
+    execution_id = get_current_run_id() or str(uuid4())
 
     logger.info("Inbox sync triggered for user '%s' (deep=%s)", uid, body.deep_sync)
 
     try:
-        from agents.inbox.agent import InboxIntelligenceAgent
-        agent = InboxIntelligenceAgent()
-
         input_data: Dict[str, Any] = {"deep_sync": body.deep_sync}
 
-        result = await _engine.execute_agent(
-            agent=agent,
+        result = await get_root_orchestrator().execute_workflow(
+            app_name="personal_assistant",
             user_id=uid,
             session_id=session_id,
             input_data=input_data,
-            state_data={},
-            working_memory={},
-            session_memory={},
-            long_term_memory={},
+            workflow="inbox_sync",
+            run_id=execution_id,
         )
 
         if not result.success:

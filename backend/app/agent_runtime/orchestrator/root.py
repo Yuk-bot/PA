@@ -1,38 +1,55 @@
 import logging
-from typing import Dict, Any, List, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Awaitable, Callable, Dict, Generator, Optional
+from uuid import uuid4
 
-from agent_runtime.schemas.models import AgentResponse, Event
-from agent_runtime.orchestrator.registry import AgentRegistry
-from agent_runtime.execution.engine import ExecutionEngine
-from agent_runtime.planner.adk_planner import AdkPlanner
 from agent_runtime.checkpoint.manager import CheckpointManager
-from agent_runtime.session.manager import SessionManager, SessionData
-from agent_runtime.state.manager import StateManager
-from agent_runtime.memory.working import WorkingMemory
-from agent_runtime.memory.session import SessionMemory
+from agent_runtime.execution.engine import ExecutionEngine
 from agent_runtime.memory.long_term import LongTermMemory
+from agent_runtime.memory.session import SessionMemory
+from agent_runtime.memory.working import WorkingMemory
+from agent_runtime.orchestrator.registry import AgentRegistry
+from agent_runtime.planner.adk_planner import AdkPlanner
+from agent_runtime.schemas.models import AgentResponse, Event, ExecutionState
+from agent_runtime.session.manager import SessionData, SessionManager
+from agent_runtime.state.manager import StateManager
 from agent_runtime.events.bus import InMemoryEventBus
 
 logger = logging.getLogger("agent_runtime.orchestrator.root")
+ProgressCallback = Callable[[Dict[str, Any]], Awaitable[None]]
+_active_progress_callback: ContextVar[Optional[ProgressCallback]] = ContextVar(
+    "agent_run_progress_callback",
+    default=None,
+)
+_active_run_id: ContextVar[Optional[str]] = ContextVar(
+    "agent_run_id",
+    default=None,
+)
+_active_session_id: ContextVar[Optional[str]] = ContextVar(
+    "agent_run_session_id",
+    default=None,
+)
+
 
 class RootOrchestrator:
-   #main orchestrartor- responsible for handling the agentic flow
     def __init__(
         self,
         execution_engine: Optional[ExecutionEngine] = None,
         planner: Optional[AdkPlanner] = None,
-        event_bus: Optional[InMemoryEventBus] = None
+        event_bus: Optional[InMemoryEventBus] = None,
+        session_manager: Optional[SessionManager] = None,
+        checkpoint_manager: Optional[CheckpointManager] = None,
+        long_term_memory: Optional[LongTermMemory] = None,
     ) -> None:
         self.engine = execution_engine or ExecutionEngine()
         self.planner = planner or AdkPlanner()
         self.event_bus = event_bus or InMemoryEventBus()
-        self.session_manager = SessionManager()
-        self.checkpoint_manager = CheckpointManager()
-        
-        # Memory caches
+        self.session_manager = session_manager or SessionManager()
+        self.checkpoint_manager = checkpoint_manager or CheckpointManager()
+        self.long_term_memory = long_term_memory or LongTermMemory()
         self.working_memories: Dict[str, WorkingMemory] = {}
         self.session_memories: Dict[str, SessionMemory] = {}
-        self.long_term_memory = LongTermMemory()
 
     async def execute_workflow(
         self,
@@ -40,149 +57,328 @@ class RootOrchestrator:
         app_name: str,
         session_id: str,
         input_data: Dict[str, Any],
-        resume_from_checkpoint: bool = False
+        resume_from_checkpoint: bool = False,
+        workflow: Optional[str] = None,
+        run_id: Optional[str] = None,
+        progress_callback: Optional[ProgressCallback] = None,
     ) -> AgentResponse:
-        
-        # 1. Retrieve or create session
-        session: Optional[SessionData] = await self.session_manager.get_session(user_id, session_id)
+        progress_callback = progress_callback or _active_progress_callback.get()
+        run_id = run_id or _active_run_id.get() or str(uuid4())
+        session_id = _active_session_id.get() or session_id
+        session: Optional[SessionData] = await self.session_manager.get_session(
+            user_id, session_id
+        )
         if not session:
-            session = await self.session_manager.create_session(app_name, user_id, session_id)
-        
-        # 2. Get state manager
-        state_mgr = await StateManager.load_from_db(user_id, session_id)
+            session = await self.session_manager.create_session(
+                app_name,
+                user_id,
+                session_id,
+                current_workflow=workflow,
+            )
 
-        # 3. Handle checkpoints/recovery
+        state_mgr = await StateManager.load_from_db(
+            user_id,
+            session_id,
+            run_id=run_id,
+        )
+        workflow_name = workflow or state_mgr.to_dict().get("current_workflow", "inbox_sync")
+        state_mgr.set_system("current_workflow", workflow_name)
+        state_mgr.set_system("run_id", run_id)
+
+        memory_scope_id = f"{user_id}:{session_id}:{run_id}"
+        working_mem = self.working_memories.setdefault(memory_scope_id, WorkingMemory())
+        session_mem = self.session_memories.setdefault(memory_scope_id, SessionMemory())
+
         start_step = 0
+        workflow_output: Dict[str, Any] = {}
         if resume_from_checkpoint:
-            checkpoint = await self.checkpoint_manager.get_latest_checkpoint(user_id, session_id)
+            checkpoint = await self.checkpoint_manager.get_latest_checkpoint(
+                user_id,
+                session_id,
+                run_id=run_id,
+            )
             if checkpoint:
-                logger.info(f"Resuming workflow from checkpoint step: '{checkpoint.step_name}'")
-                state_mgr = StateManager(session_id, checkpoint.state_data)
-                
-                # Restore memory contexts
-                self.working_memories[session_id] = WorkingMemory()
-                self.working_memories[session_id]._store[session_id] = checkpoint.working_memory
-                
-                self.session_memories[session_id] = SessionMemory()
-                self.session_memories[session_id]._store[session_id] = checkpoint.session_memory
-                
-                # Determine how to index
-                steps = await self.planner.plan_steps(None, state_mgr)
-                if checkpoint.step_name in steps:
-                    start_step = steps.index(checkpoint.step_name) + 1
+                state_mgr = StateManager(
+                    session_id,
+                    checkpoint.state_data,
+                    run_id=run_id,
+                )
+                workflow_output = checkpoint.output_data.copy()
+                await working_mem.clear(user_id, memory_scope_id)
+                await session_mem.clear(user_id, memory_scope_id)
+                for key, value in checkpoint.working_memory.items():
+                    await working_mem.set(user_id, memory_scope_id, key, value)
+                for key, value in checkpoint.session_memory.items():
+                    await session_mem.set(user_id, memory_scope_id, key, value)
+                logger.info(
+                    "Resuming run '%s' after step '%s'",
+                    run_id,
+                    checkpoint.step_name,
+                )
 
-        # 4. Resolve Memory Layer Scopes
-        if session_id not in self.working_memories:
-            self.working_memories[session_id] = WorkingMemory()
-        if session_id not in self.session_memories:
-            self.session_memories[session_id] = SessionMemory()
+        state = ExecutionState(
+            session_id=session_id,
+            state_data=state_mgr.to_dict(),
+        )
+        steps = await self.planner.plan_steps(None, state, workflow_name)
+        allowed_delegations = {
+            step: [steps[index + 1]]
+            for index, step in enumerate(steps[:-1])
+        }
+        state_mgr.set_system("allowed_delegations", allowed_delegations)
+        state_mgr.set_system("allowed_branches", {})
+        if resume_from_checkpoint and checkpoint:
+            if checkpoint.step_name not in steps:
+                return AgentResponse(
+                    success=False,
+                    error=(
+                        f"Checkpoint step '{checkpoint.step_name}' is not part of "
+                        f"workflow '{workflow_name}'."
+                    ),
+                    metadata={"run_id": run_id},
+                )
+            start_step = steps.index(checkpoint.step_name) + 1
 
-        working_mem = self.working_memories[session_id]
-        session_mem = self.session_memories[session_id]
-        long_term_mem = self.long_term_memory
+        if progress_callback:
+            await progress_callback({
+                "run_id": run_id,
+                "type": "workflow_started",
+                "workflow": workflow_name,
+                "steps": steps,
+            })
 
-        # 5. Retrieve steps from Planner
-        steps = await self.planner.plan_steps(None, state_mgr)
-        logger.info(f"Planned workflow steps: {steps}")
+        executed_steps: set[str] = set()
+        execution_count = 0
+        delegation_count = 0
+        parent_execution_id = run_id
+        index = start_step
+        while index < len(steps):
+            step_name = steps[index]
+            if step_name in executed_steps:
+                return AgentResponse(
+                    success=False,
+                    error=f"Workflow attempted to execute '{step_name}' more than once.",
+                    metadata={"run_id": run_id},
+                )
+            if execution_count >= 10:
+                return AgentResponse(
+                    success=False,
+                    error="Workflow exceeded the maximum of 10 agent executions.",
+                    metadata={"run_id": run_id},
+                )
 
-        last_output: Dict[str, Any] = input_data.copy()
-
-        # 6. Execute loop across scheduled steps
-        for i in range(start_step, len(steps)):
-            step_name = steps[i]
-            
-            # Resolve Agent from registry
             agent_class = AgentRegistry.get_agent_class(step_name)
             if not agent_class:
                 return AgentResponse(
                     success=False,
-                    error=f"Step Agent '{step_name}' not found in registry."
+                    error=f"Step Agent '{step_name}' not found in registry.",
+                    metadata={"run_id": run_id},
                 )
-            
-            agent_instance = agent_class()
+            agent = agent_class()
+            agent_input = input_data.copy()
+            agent_input.update(workflow_output)
 
-            # Execute step through engine
-            res: AgentResponse = await self.engine.execute_agent(
-                agent=agent_instance,
+            if progress_callback:
+                await progress_callback({
+                    "run_id": run_id,
+                    "type": "agent_started",
+                    "agent": step_name,
+                    "step": index + 1,
+                    "total_steps": len(steps),
+                })
+
+            long_term_data = await self._get_agent_long_term_memory(
+                user_id,
+                session_id,
+                agent.memory_permissions.get("long_term", {}),
+            )
+            response = await self.engine.execute_agent(
+                agent=agent,
                 user_id=user_id,
                 session_id=session_id,
-                input_data=last_output,
+                input_data=agent_input,
                 state_data=state_mgr.to_dict(),
-                working_memory=await working_mem.get_all(user_id, session_id),
-                session_memory=await session_mem.get_all(user_id, session_id),
-                long_term_memory=await long_term_mem.get_all(user_id, session_id)
+                working_memory=await working_mem.get_all(user_id, memory_scope_id),
+                session_memory=await session_mem.get_all(user_id, memory_scope_id),
+                long_term_memory=long_term_data,
+                parent_execution_id=parent_execution_id,
             )
+            execution_count += 1
+            if not response.success:
+                if progress_callback:
+                    await progress_callback({
+                        "run_id": run_id,
+                        "type": "agent_failed",
+                        "agent": step_name,
+                        "error": response.error,
+                    })
+                response.metadata["run_id"] = run_id
+                return response
 
-            if not res.success:
-                return res
+            workflow_output.update(response.output_data)
+            executed_steps.add(step_name)
+            parent_execution_id = response.metadata.get("execution_id", run_id)
 
-            last_output = res.output_data
+            state_updates = response.output_data.get("state_updates", {})
+            if not isinstance(state_updates, dict):
+                return AgentResponse(
+                    success=False,
+                    error=f"Agent '{step_name}' returned invalid state_updates.",
+                    metadata={"run_id": run_id},
+                )
+            try:
+                for key, value in state_updates.items():
+                    state_mgr.set(key, value, agent.state_permissions)
+            except PermissionError as exc:
+                logger.error("Agent '%s' attempted an unauthorized state update: %s", step_name, exc)
+                return AgentResponse(
+                    success=False,
+                    error=str(exc),
+                    metadata={"run_id": run_id},
+                )
 
-            # Save state mutations and updates
-            # Mutate state based on agent returned changes (simulated update here)
-            # Typically state changes are applied to state manager directly.
-            # In a real run, the ContextBuilder gives state manager reference to execute_agent.
-            # Here we reflect the output back to state manager for future steps.
-            for key, val in last_output.items():
-                if not key.startswith("temp:"):
-                    # Safe permissions check mock: let the step write state
-                    try:
-                        state_mgr.set(key, val, agent_instance.state_permissions)
-                    except PermissionError:
-                        pass # Ignore unauthorized state mutations
-
-            # Persist state changes back to Firestore
+            state_mgr.set_system("current_step", step_name)
+            state_mgr.set_system("completed_steps", sorted(executed_steps))
             await state_mgr.save_to_db(user_id)
-
-            # 7. Checkpoint step completion
             await self.checkpoint_manager.save_checkpoint(
                 user_id=user_id,
                 session_id=session_id,
                 step_name=step_name,
                 state_data=state_mgr.to_dict(),
-                working_memory=await working_mem.get_all(user_id, session_id),
-                session_memory=await session_mem.get_all(user_id, session_id)
+                working_memory=await working_mem.get_all(user_id, memory_scope_id),
+                session_memory=await session_mem.get_all(user_id, memory_scope_id),
+                run_id=run_id,
+                output_data=workflow_output,
             )
 
-            # 8. Check early stopping criteria
-            if await self.planner.should_stop_early(None, state_mgr, step_name, last_output):
-                logger.info(f"Early stopping triggered by step: '{step_name}'")
+            if progress_callback:
+                await progress_callback({
+                    "run_id": run_id,
+                    "type": "agent_completed",
+                    "agent": step_name,
+                    "step": index + 1,
+                    "total_steps": len(steps),
+                })
+
+            state = ExecutionState(session_id=session_id, state_data=state_mgr.to_dict())
+            if await self.planner.should_stop_early(None, state, step_name, response.output_data):
                 break
 
-            # 9. Handle dynamic delegation
-            delegate_target = await self.planner.should_delegate(None, state_mgr, step_name, last_output)
-            if delegate_target:
-                logger.info(f"Delegating from '{step_name}' to subagent '{delegate_target}'")
-                # Invoke subagent recursively as a delegation step
-                sub_res = await self.execute_workflow(
-                    user_id=user_id,
-                    app_name=app_name,
-                    session_id=session_id,
-                    input_data=last_output,
-                    resume_from_checkpoint=False
-                )
-                if not sub_res.success:
-                    return sub_res
-                last_output = sub_res.output_data
+            delegate_target = await self.planner.should_delegate(
+                None,
+                state,
+                step_name,
+                response.output_data,
+            )
+            branch_target = await self.planner.get_next_branch(
+                None,
+                state,
+                step_name,
+                response.output_data,
+            )
+            for target in (delegate_target, branch_target):
+                if not target:
+                    continue
+                if target == delegate_target:
+                    delegation_count += 1
+                    if delegation_count > 3:
+                        return AgentResponse(
+                            success=False,
+                            error="Workflow exceeded the maximum delegation depth of 3.",
+                            metadata={"run_id": run_id},
+                        )
+                if not AgentRegistry.get_agent_class(target):
+                    return AgentResponse(
+                        success=False,
+                        error=f"Requested agent '{target}' is not registered.",
+                        metadata={"run_id": run_id},
+                    )
+                if target in executed_steps:
+                    return AgentResponse(
+                        success=False,
+                        error=f"Workflow delegation cycle detected at '{target}'.",
+                        metadata={"run_id": run_id},
+                    )
+                if execution_count >= 10:
+                    return AgentResponse(
+                        success=False,
+                        error="Workflow exceeded the maximum of 10 agent executions.",
+                        metadata={"run_id": run_id},
+                    )
+                if target in steps[index + 1:]:
+                    steps.remove(target)
+                steps.insert(index + 1, target)
+            index += 1
 
-            # 10. Handle branching logic
-            branch_target = await self.planner.get_next_branch(None, state_mgr, step_name, last_output)
-            if branch_target:
-                logger.info(f"Branching workflow to step: '{branch_target}'")
-                # Dynamically append branch target to steps list
-                steps.insert(i + 1, branch_target)
-
-        # Clear working memory upon execution completion
-        await working_mem.clear(user_id, session_id)
-
-        # Return final execution response
+        await working_mem.clear(user_id, memory_scope_id)
+        await session_mem.clear(user_id, memory_scope_id)
+        self.working_memories.pop(memory_scope_id, None)
+        self.session_memories.pop(memory_scope_id, None)
+        if progress_callback:
+            await progress_callback({
+                "run_id": run_id,
+                "type": "workflow_completed",
+                "steps_completed": len(executed_steps),
+            })
         return AgentResponse(
             success=True,
-            output_data=last_output
+            output_data=workflow_output,
+            metadata={"run_id": run_id},
         )
 
+    async def _get_agent_long_term_memory(
+        self,
+        user_id: str,
+        session_id: str,
+        permissions: Any,
+    ) -> Dict[str, Any]:
+        if permissions == "*" or permissions == ["*"]:
+            return await self.long_term_memory.get_all(user_id, session_id)
+        if isinstance(permissions, dict):
+            if "*" in permissions:
+                return await self.long_term_memory.get_all(user_id, session_id)
+            keys = [key for key, access in permissions.items() if "r" in access]
+        elif isinstance(permissions, list):
+            keys = permissions
+        else:
+            keys = []
+        values: Dict[str, Any] = {}
+        for key in keys:
+            value = await self.long_term_memory.get(user_id, session_id, key)
+            if value is not None:
+                values[key] = value
+        return values
+
     async def trigger_event(self, event: Event) -> None:
-        """
-        Publishes event to internal EventBus, triggering subscribed agent workflows.
-        """
         await self.event_bus.publish(event)
+
+    @contextmanager
+    def progress_scope(
+        self,
+        callback: ProgressCallback,
+        run_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> Generator[None, None, None]:
+        callback_token = _active_progress_callback.set(callback)
+        run_token = _active_run_id.set(run_id)
+        session_token = _active_session_id.set(session_id)
+        try:
+            yield
+        finally:
+            _active_progress_callback.reset(callback_token)
+            _active_run_id.reset(run_token)
+            _active_session_id.reset(session_token)
+
+
+_orchestrator: Optional[RootOrchestrator] = None
+
+
+def get_root_orchestrator() -> RootOrchestrator:
+    global _orchestrator
+    if _orchestrator is None:
+        _orchestrator = RootOrchestrator()
+    return _orchestrator
+
+
+def get_current_run_id() -> Optional[str]:
+    return _active_run_id.get()

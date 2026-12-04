@@ -50,7 +50,6 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
             memory_permissions={
                 "working": "*",
                 "session": "*",
-                "long_term": "*",
             },
         )
         self.event_bus = InMemoryEventBus()

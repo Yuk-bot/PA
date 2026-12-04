@@ -9,6 +9,7 @@ from api import user_profile, tasks
 from api.inbox import router as inbox_router
 from api.planning import router as planning_router
 from api.schedule import router as schedule_router
+from api.runs import router as runs_router
 from calender import router
 from middleware.auth import verify_token
 
@@ -77,4 +78,5 @@ app.include_router(router.router)
 app.include_router(inbox_router)
 app.include_router(planning_router)
 app.include_router(schedule_router)
+app.include_router(runs_router)
 

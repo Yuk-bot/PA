@@ -1,4 +1,5 @@
 import { API_BASE } from './apiConfig';
+import { runWorkflow } from './runService';
 
 const BASE = `${API_BASE}/planning`;
 
@@ -6,31 +7,16 @@ function headers(token) {
   return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 }
 
-export async function generatePlan(token) {
-  const res = await fetch(`${BASE}/generate`, { method: "POST", headers: headers(token) });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Plan generation failed (${res.status})`);
-  }
-  return res.json();
+export async function generatePlan(token, onProgress) {
+  return runWorkflow(token, "generate_plan", {}, onProgress);
 }
 
-export async function generateSubtasks(token) {
-  const res = await fetch(`${BASE}/generate-subtasks`, { method: "POST", headers: headers(token) });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Subtask generation failed (${res.status})`);
-  }
-  return res.json();
+export async function generateSubtasks(token, onProgress) {
+  return runWorkflow(token, "generate_subtasks", {}, onProgress);
 }
 
-export async function schedulePlan(token, planId) {
-  const res = await fetch(`${BASE}/plans/${planId}/schedule`, { method: "POST", headers: headers(token) });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Plan scheduling failed (${res.status})`);
-  }
-  return res.json();
+export async function schedulePlan(token, planId, onProgress) {
+  return runWorkflow(token, "schedule_plan", { plan_id: planId }, onProgress);
 }
 
 export async function getLatestPlan(token) {
@@ -85,13 +71,8 @@ export async function deleteSubtask(token, planId, subtaskId, taskId) {
   return res.json();
 }
 
-export async function regeneratePlan(token, planId) {
-  const res = await fetch(`${BASE}/plans/${planId}/regenerate`, {
-    method: "POST",
-    headers: headers(token),
-  });
-  if (!res.ok) throw new Error(`Regenerate failed (${res.status})`);
-  return res.json();
+export async function regeneratePlan(token, planId, onProgress) {
+  return runWorkflow(token, "regenerate_plan", { plan_id: planId }, onProgress);
 }
 
 export async function getSchedule(token) {
@@ -108,12 +89,7 @@ export async function getMixedSchedule(token) {
   return res.json();
 }
 
-export async function generateMixedSchedule(token) {
-  const res = await fetch(`${API_BASE}/schedule/generate-mixed`, {
-    method: "POST",
-    headers: headers(token),
-  });
-  if (!res.ok) throw new Error(`Failed to generate mixed schedule-api didnt reach (${res.status})`);
-  return res.json();
+export async function generateMixedSchedule(token, onProgress) {
+  return runWorkflow(token, "generate_mixed_schedule", {}, onProgress);
 }
 

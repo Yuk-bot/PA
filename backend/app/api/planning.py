@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -8,9 +9,7 @@ from middleware.auth import verify_token
 from services.task_service import get_all_tasks
 
 from agents.planning.schemas import ReorderRequest, SubtaskCreate, SubtaskUpdate, GlobalPlan, TaskPlanSchema, SubtaskSchema
-from agents.planning.decomposition_agent import decompose_all_tasks
-from agents.planning.priority_agent import prioritize_tasks
-from agents.planning.planner_agent import generate_global_plan
+from agent_runtime.orchestrator.root import get_current_run_id, get_root_orchestrator
 from agents.planning.free_slot_service import get_multi_day_free_slots
 from agents.planning.plan_store import (
     save_plan,
@@ -60,8 +59,21 @@ async def generate_subtasks(user=Depends(verify_token)):
         all_items = pending + calendar_items
         if not all_items:
             raise HTTPException(status_code=400, detail="No pending tasks or calendar events found to plan.")
-        subtasks_map = decompose_all_tasks(all_items)
-        from uuid import uuid4
+        run_id = get_current_run_id() or str(uuid4())
+        result = await get_root_orchestrator().execute_workflow(
+            app_name="personal_assistant",
+            user_id=uid,
+            session_id=f"planning_{uid}",
+            input_data={"tasks": all_items},
+            workflow="plan_subtasks",
+            run_id=run_id,
+        )
+        if not result.success:
+            raise RuntimeError(result.error or "Task decomposition failed.")
+        subtasks_map = {
+            task_id: [SubtaskSchema.model_validate(item) for item in subtasks]
+            for task_id, subtasks in result.output_data["subtasks_map"].items()
+        }
         task_plans = []
         for item in all_items:
             item_id = item.get("id") or item.get("task_id", "")
@@ -129,8 +141,24 @@ async def schedule_draft_plan(plan_id: str, user=Depends(verify_token)):
             working_hours_per_day = 8.0
 
         timezone_str = profile.get("timezone", "UTC")
-        task_plans = prioritize_tasks(items_for_priority, subtasks_map, free_slots, working_hours_per_day, timezone_str)
-        scheduled_plan = generate_global_plan(uid, task_plans, free_slots, session_dur, timezone_str)
+        result = await get_root_orchestrator().execute_workflow(
+            app_name="personal_assistant",
+            user_id=uid,
+            session_id=f"planning_{plan_id}",
+            input_data={
+                "tasks": items_for_priority,
+                "subtasks_map": subtasks_map,
+                "free_slots": free_slots,
+                "working_hours_per_day": working_hours_per_day,
+                "timezone_str": timezone_str,
+                "preferred_session_duration": session_dur,
+            },
+            workflow="schedule_plan",
+            run_id=get_current_run_id() or str(uuid4()),
+        )
+        if not result.success:
+            raise RuntimeError(result.error or "Scheduling failed.")
+        scheduled_plan = GlobalPlan.model_validate(result.output_data["plan"])
         scheduled_plan.plan_id = plan_id
         scheduled_plan.status = "active"
         save_plan(scheduled_plan)
@@ -257,7 +285,22 @@ async def regenerate(plan_id: str, user=Depends(verify_token)):
     )
 
     timezone_str = profile.get("timezone", "UTC")
-    new_plan = generate_global_plan(uid, cleared_plans, free_slots, session_dur, timezone_str)
+    result = await get_root_orchestrator().execute_workflow(
+        app_name="personal_assistant",
+        user_id=uid,
+        session_id=f"planning_{plan_id}",
+        input_data={
+            "task_plans": cleared_plans,
+            "free_slots": free_slots,
+            "preferred_session_duration": session_dur,
+            "timezone_str": timezone_str,
+        },
+        workflow="regenerate_schedule",
+        run_id=get_current_run_id() or str(uuid4()),
+    )
+    if not result.success:
+        raise HTTPException(status_code=500, detail=result.error or "Scheduling failed.")
+    new_plan = GlobalPlan.model_validate(result.output_data["plan"])
     new_plan.plan_id = plan_id
     save_plan(new_plan)
     return {"plan_id": plan_id, "plan": new_plan.model_dump()}

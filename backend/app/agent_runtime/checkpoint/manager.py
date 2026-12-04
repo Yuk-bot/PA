@@ -8,9 +8,11 @@ class Checkpoint(BaseModel):
     session_id: str
     user_id: str
     step_name: str
+    run_id: Optional[str] = None
     state_data: Dict[str, Any] = Field(default_factory=dict)
     working_memory: Dict[str, Any] = Field(default_factory=dict)
     session_memory: Dict[str, Any] = Field(default_factory=dict)
+    output_data: Dict[str, Any] = Field(default_factory=dict)
     timestamp: float = Field(default_factory=lambda: datetime.datetime.utcnow().timestamp())
 
 class CheckpointManager:
@@ -38,33 +40,58 @@ class CheckpointManager:
         step_name: str,
         state_data: Dict[str, Any],
         working_memory: Dict[str, Any],
-        session_memory: Dict[str, Any]
+        session_memory: Dict[str, Any],
+        run_id: Optional[str] = None,
+        output_data: Optional[Dict[str, Any]] = None,
     ) -> Checkpoint:
-        cid = f"{session_id}_{step_name}"
+        cid = f"{run_id or session_id}_{step_name}"
+        document_id = f"{run_id}_{step_name}" if run_id else step_name
         checkpoint = Checkpoint(
             checkpoint_id=cid,
             session_id=session_id,
             user_id=user_id,
             step_name=step_name,
+            run_id=run_id,
             state_data=state_data,
             working_memory=working_memory,
-            session_memory=session_memory
+            session_memory=session_memory,
+            output_data=output_data or {},
         )
         
-        doc_ref = self._get_collection(user_id, session_id).document(step_name)
+        doc_ref = self._get_collection(user_id, session_id).document(document_id)
         doc_ref.set(checkpoint.model_dump())
         return checkpoint
 
-    async def load_checkpoint(self, user_id: str, session_id: str, step_name: str) -> Optional[Checkpoint]:
-        doc_ref = self._get_collection(user_id, session_id).document(step_name)
+    async def load_checkpoint(
+        self,
+        user_id: str,
+        session_id: str,
+        step_name: str,
+        run_id: Optional[str] = None,
+    ) -> Optional[Checkpoint]:
+        checkpoint_id = f"{run_id}_{step_name}" if run_id else step_name
+        doc_ref = self._get_collection(user_id, session_id).document(checkpoint_id)
         doc = doc_ref.get()
         if doc.exists:
             return Checkpoint.model_validate(doc.to_dict())
         return None
 
-    async def get_latest_checkpoint(self, user_id: str, session_id: str) -> Optional[Checkpoint]:
+    async def get_latest_checkpoint(
+        self,
+        user_id: str,
+        session_id: str,
+        run_id: Optional[str] = None,
+    ) -> Optional[Checkpoint]:
+        query = self._get_collection(user_id, session_id)
+        if run_id:
+            checkpoints = [
+                Checkpoint.model_validate(doc.to_dict())
+                for doc in query.stream()
+            ]
+            matching = [checkpoint for checkpoint in checkpoints if checkpoint.run_id == run_id]
+            return max(matching, key=lambda checkpoint: checkpoint.timestamp, default=None)
         docs = (
-            self._get_collection(user_id, session_id)
+            query
             .order_by("timestamp", direction="DESCENDING")
             .limit(1)
             .stream()
@@ -73,7 +100,15 @@ class CheckpointManager:
             return Checkpoint.model_validate(doc.to_dict())
         return None
 
-    async def clear_checkpoints(self, user_id: str, session_id: str) -> None:
-        docs = self._get_collection(user_id, session_id).stream()
+    async def clear_checkpoints(
+        self,
+        user_id: str,
+        session_id: str,
+        run_id: Optional[str] = None,
+    ) -> None:
+        query = self._get_collection(user_id, session_id)
+        docs = query.stream()
         for doc in docs:
+            if run_id and doc.to_dict().get("run_id") != run_id:
+                continue
             doc.reference.delete()

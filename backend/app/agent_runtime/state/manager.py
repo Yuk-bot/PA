@@ -6,23 +6,34 @@ from db.firebase import firebase_db
 
 class StateManager:
    
-    def __init__(self, session_id: str, state_data: Dict[str, Any]) -> None:
+    def __init__(
+        self,
+        session_id: str,
+        state_data: Dict[str, Any],
+        run_id: Optional[str] = None,
+    ) -> None:
         self.session_id = session_id
+        self.run_id = run_id
         self._state_data = state_data.copy()
 
     @staticmethod
-    async def load_from_db(user_id: str, session_id: str) -> "StateManager":
+    async def load_from_db(
+        user_id: str,
+        session_id: str,
+        run_id: Optional[str] = None,
+    ) -> "StateManager":
         doc_ref = (
             firebase_db.collection("users")
             .document(user_id)
             .collection("sessions")
             .document(session_id)
-            .collection("state")
-            .document("current")
         )
+        if run_id:
+            doc_ref = doc_ref.collection("runs").document(run_id)
+        doc_ref = doc_ref.collection("state").document("current")
         doc = doc_ref.get()
         state_data = doc.to_dict().get("state_data", {}) if doc.exists else {}
-        return StateManager(session_id, state_data)
+        return StateManager(session_id, state_data, run_id)
 
     async def save_to_db(self, user_id: str) -> None:
         doc_ref = (
@@ -30,11 +41,13 @@ class StateManager:
             .document(user_id)
             .collection("sessions")
             .document(self.session_id)
-            .collection("state")
-            .document("current")
         )
+        if self.run_id:
+            doc_ref = doc_ref.collection("runs").document(self.run_id)
+        doc_ref = doc_ref.collection("state").document("current")
         doc_ref.set({
             "session_id": self.session_id,
+            "run_id": self.run_id,
             "state_data": self._state_data,
             "updated_at": datetime.datetime.utcnow().timestamp()
         })
@@ -58,6 +71,9 @@ class StateManager:
 
     def to_dict(self) -> Dict[str, Any]:
         return self._state_data.copy()
+
+    def set_system(self, key: str, value: Any) -> None:
+        self._state_data[key] = value
 
     def _check_permission(self, key: str, permissions: Dict[str, str], access_type: str) -> bool:
         """

@@ -82,3 +82,34 @@ class SubtaskCreate(BaseModel):
 class ReorderRequest(BaseModel):
     task_id: str
     subtask_ids: List[str]
+
+
+class DecompositionInput(BaseModel):
+    tasks: List[Dict[str, Any]]
+
+
+class DecompositionOutput(BaseModel):
+    subtasks_map: Dict[str, List[SubtaskSchema]]
+
+
+class PriorityInput(BaseModel):
+    tasks: List[Dict[str, Any]]
+    subtasks_map: Dict[str, List[SubtaskSchema]]
+    free_slots: List[FreeSlotItem]
+    working_hours_per_day: float = 8.0
+    timezone_str: str = "UTC"
+
+
+class PriorityOutput(BaseModel):
+    task_plans: List[TaskPlanSchema]
+
+
+class ScheduleInput(BaseModel):
+    task_plans: List[TaskPlanSchema]
+    free_slots: List[FreeSlotItem]
+    preferred_session_duration: int = 60
+    timezone_str: str = "UTC"
+
+
+class ScheduleOutput(BaseModel):
+    plan: GlobalPlan

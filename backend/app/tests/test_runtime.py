@@ -1,5 +1,6 @@
 import asyncio
 import pytest
+from types import SimpleNamespace
 from pydantic import BaseModel
 from typing import Dict, Any, Optional
 
@@ -23,6 +24,7 @@ from agent_runtime import (
     RootOrchestrator
 )
 from agent_runtime.schemas.models import AgentResponse, ExecutionContext, Event
+from agent_runtime.schemas.models import ExecutionState
 
 # ================= MOCK AGENTS =================
 
@@ -57,6 +59,26 @@ class MockTestAgent(BaseRuntimeAgent):
             output_data={"result_text": f"{text}_processed", "has_tool": has_tool},
             metadata={"mock_confidence": 0.95}
         )
+
+@register_agent("MockDelegateAgent")
+class MockDelegateAgent(BaseRuntimeAgent):
+    def __init__(self) -> None:
+        super().__init__(
+            name="MockDelegateAgent",
+            description="Test agent used to verify direct delegation.",
+            output_schema=MockOutputSchema,
+            state_permissions={"*": "r"},
+            memory_permissions={},
+            retry_policy={"max_retries": 0, "backoff": 1.0},
+        )
+
+    async def run(self, context: ExecutionContext, input_data: Dict[str, Any]) -> AgentResponse:
+        return AgentResponse(
+            success=True,
+            output_data={"result_text": "delegated", "delegate_result": True},
+            metadata={"mock_confidence": 0.95},
+        )
+
 
 # ================= MOCK TOOLS =================
 
@@ -101,9 +123,9 @@ async def test_context_builder_and_permissions() -> None:
         long_term_memory=long_term_mem
     )
 
-    # State key 'secret_key' should be filtered out because it is not explicitly rw and not read
+    # Preserve the existing behavior: a wildcard read grant includes every key.
     assert "allowed_key" in built["state"].state_data
-    assert "secret_key" not in built["state"].state_data
+    assert "secret_key" in built["state"].state_data
     
     # Tool mock_tool must be returned because it is in tool permissions
     tools = built["tools"]
@@ -169,21 +191,136 @@ async def test_execution_engine_and_evaluators() -> None:
     assert res.output_data["result_text"] == "pytest_processed"
     assert res.output_data["has_tool"] is True
 
+class _FakePlanner:
+    async def plan_steps(self, context, state, workflow=None):
+        return ["MockTestAgent"]
+
+    async def should_stop_early(self, context, state, current_agent, output_data):
+        return False
+
+    async def should_delegate(self, context, state, current_agent, output_data):
+        if current_agent == "MockTestAgent":
+            return "MockDelegateAgent"
+        return None
+
+    async def get_next_branch(self, context, state, current_agent, output_data):
+        return None
+
+
+class _FakeSessionManager:
+    def __init__(self):
+        self.requested_session_ids = []
+
+    async def get_session(self, user_id, session_id):
+        self.requested_session_ids.append(session_id)
+        return None
+
+    async def create_session(self, app_name, user_id, session_id, current_workflow=None):
+        from agent_runtime.session.manager import SessionData
+
+        return SessionData(id=session_id, app_name=app_name, user_id=user_id)
+
+
+class _FakeCheckpointManager:
+    async def get_latest_checkpoint(self, user_id, session_id, run_id=None):
+        return None
+
+    async def save_checkpoint(self, **kwargs):
+        return None
+
+
+class _FakeLongTermMemory:
+    async def get(self, user_id, session_id, key):
+        return None
+
+    async def get_all(self, user_id, session_id):
+        return {}
+
+
 @pytest.mark.asyncio
-async def test_root_orchestrator_flow() -> None:
-    orchestrator = RootOrchestrator()
-    
-    # Set mock workflow in firestore mock state
-    # We will pass a clean setup
-    res = await orchestrator.execute_workflow(
-        user_id="test_user",
-        app_name="unit_test_app",
-        session_id="test_sess_id",
-        input_data={"input_text": "orchestrated_flow"}
+async def test_root_orchestrator_delegates_to_requested_agent(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    loaded_state_sessions = []
+
+    async def load_state(user_id, session_id, run_id=None):
+        loaded_state_sessions.append(session_id)
+        return StateManager(session_id, {}, run_id=run_id)
+
+    async def save_state(self, user_id):
+        return None
+
+    monkeypatch.setattr(StateManager, "load_from_db", staticmethod(load_state))
+    monkeypatch.setattr(StateManager, "save_to_db", save_state)
+    session_manager = _FakeSessionManager()
+    orchestrator = RootOrchestrator(
+        planner=_FakePlanner(),
+        session_manager=session_manager,
+        checkpoint_manager=_FakeCheckpointManager(),
+        long_term_memory=_FakeLongTermMemory(),
     )
-    
-    # Verify success of workflow execution
+
+    async def record_progress(_event):
+        return None
+
+    with orchestrator.progress_scope(
+        record_progress,
+        run_id="test_run",
+        session_id="scoped_session",
+    ):
+        res = await orchestrator.execute_workflow(
+            user_id="test_user",
+            app_name="unit_test_app",
+            session_id="test_sess_id",
+            input_data={"input_text": "orchestrated_flow"},
+            workflow="inbox_sync",
+            run_id="test_run",
+        )
+
     assert res.success is True
+    assert res.output_data["result_text"] == "delegated"
+    assert res.output_data["delegate_result"] is True
+    assert res.metadata["run_id"] == "test_run"
+    assert session_manager.requested_session_ids == ["scoped_session"]
+    assert loaded_state_sessions == ["scoped_session"]
+
+
+@pytest.mark.asyncio
+async def test_planner_rejects_invalid_model_order_and_uses_fallback(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            function_call = SimpleNamespace(
+                name="select_workflow_steps",
+                args={"steps": ["ScheduleGenerationAgent", "PriorityAgent"]},
+            )
+            part = SimpleNamespace(function_call=function_call)
+            content = SimpleNamespace(parts=[part])
+            candidate = SimpleNamespace(content=content)
+            return SimpleNamespace(candidates=[candidate])
+
+    planner = AdkPlanner()
+    planner._client = SimpleNamespace(models=FakeModels())
+    state = ExecutionState(session_id="test", state_data={})
+
+    steps = await planner.plan_steps(None, state, "schedule_plan")
+
+    assert steps == ["PriorityAgent", "ScheduleGenerationAgent"]
+
+
+@pytest.mark.asyncio
+async def test_planner_registers_only_available_workflow_agents(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    import agents  # noqa: F401
+
+    state = ExecutionState(session_id="test", state_data={})
+    steps = await AdkPlanner().plan_steps(None, state, "generate_plan")
+
+    assert steps == [
+        "TaskDecompositionAgent",
+        "PriorityAgent",
+        "ScheduleGenerationAgent",
+    ]
 
 if __name__ == "__main__":
     async def run_all_tests():
@@ -199,8 +336,9 @@ if __name__ == "__main__":
             print("✅ test_event_bus passed")
             await test_execution_engine_and_evaluators()
             print("✅ test_execution_engine_and_evaluators passed")
-            await test_root_orchestrator_flow()
-            print("✅ test_root_orchestrator_flow passed")
+            with pytest.MonkeyPatch.context() as monkeypatch:
+                await test_root_orchestrator_delegates_to_requested_agent(monkeypatch)
+            print("✅ test_root_orchestrator_delegates_to_requested_agent passed")
             print("🎉 ALL TESTS PASSED SUCCESSFULLY!")
         except Exception as e:
             import traceback

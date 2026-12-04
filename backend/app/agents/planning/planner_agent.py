@@ -4,10 +4,15 @@ from typing import Dict, List, Optional, Tuple
 from uuid import uuid4
 import logging
 
+from agent_runtime.base.agent import BaseRuntimeAgent
+from agent_runtime.orchestrator.registry import register_agent
+from agent_runtime.schemas.models import AgentResponse, ExecutionContext
 from agents.planning.schemas import (
     FreeSlotItem,
     GlobalPlan,
     PlanSummary,
+    ScheduleInput,
+    ScheduleOutput,
     SubtaskSchema,
     TaskPlanSchema,
 )
@@ -190,5 +195,34 @@ def generate_global_plan(
         task_plans=scheduled_plans,
     )
 
+@register_agent("ScheduleGenerationAgent")
+class ScheduleGenerationAgent(BaseRuntimeAgent):
+    def __init__(self) -> None:
+        super().__init__(
+            name="ScheduleGenerationAgent",
+            description="Schedules prioritized subtasks into available free-time slots.",
+            input_schema=ScheduleInput,
+            output_schema=ScheduleOutput,
+            state_permissions={"*": "r", "plan": "rw"},
+            memory_permissions={"working": "*", "session": "*"},
+            retry_policy={"max_retries": 1, "backoff": 1.5},
+        )
 
-    
+    async def run(
+        self,
+        context: ExecutionContext,
+        input_data: Dict,
+    ) -> AgentResponse:
+        request = ScheduleInput.model_validate(input_data)
+        plan = generate_global_plan(
+            context.user_id,
+            request.task_plans,
+            request.free_slots,
+            request.preferred_session_duration,
+            request.timezone_str,
+        )
+        return AgentResponse(
+            success=True,
+            output_data={"plan": plan.model_dump(mode="json")},
+            metadata={"mock_confidence": 0.95},
+        )

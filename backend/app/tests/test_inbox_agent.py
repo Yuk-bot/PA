@@ -536,7 +536,7 @@ async def test_agent_lifecycle_no_emails():
          patch("agents.inbox.agent.LongTermMemory") as mock_ltm_cls:
 
         mock_ltm = AsyncMock()
-        mock_ltm.get_all.return_value = {}
+        mock_ltm.get.return_value = None
         mock_ltm.set = AsyncMock()
         mock_ltm_cls.return_value = mock_ltm
 
@@ -592,7 +592,7 @@ async def test_agent_lifecycle_with_suggestions():
          patch("agents.inbox.agent.LongTermMemory") as mock_ltm_cls:
 
         mock_ltm = AsyncMock()
-        mock_ltm.get_all.return_value = {}
+        mock_ltm.get.return_value = None
         mock_ltm.set = AsyncMock()
         mock_ltm_cls.return_value = mock_ltm
 
@@ -639,7 +639,7 @@ async def test_agent_skips_duplicate():
          patch("agents.inbox.agent.LongTermMemory") as mock_ltm_cls:
 
         mock_ltm = AsyncMock()
-        mock_ltm.get_all.return_value = {}
+        mock_ltm.get.return_value = None
         mock_ltm.set = AsyncMock()
         mock_ltm_cls.return_value = mock_ltm
 
@@ -691,7 +691,7 @@ async def test_agent_skips_already_in_calendar():
          patch("agents.inbox.agent.LongTermMemory") as mock_ltm_cls:
 
         mock_ltm = AsyncMock()
-        mock_ltm.get_all.return_value = {}
+        mock_ltm.get.return_value = None
         mock_ltm.set = AsyncMock()
         mock_ltm_cls.return_value = mock_ltm
 
@@ -730,7 +730,7 @@ async def test_agent_planner_skips_if_recent_sync():
          patch("agents.inbox.agent.LongTermMemory") as mock_ltm_cls:
 
         mock_ltm = AsyncMock()
-        mock_ltm.get_all.return_value = {}
+        mock_ltm.get.return_value = None
         mock_ltm.set = AsyncMock()
         mock_ltm_cls.return_value = mock_ltm
 
@@ -767,7 +767,7 @@ async def test_agent_handles_gmail_failure_gracefully():
          patch("agents.inbox.agent.LongTermMemory") as mock_ltm_cls:
 
         mock_ltm = AsyncMock()
-        mock_ltm.get_all.return_value = {}
+        mock_ltm.get.return_value = None
         mock_ltm.set = AsyncMock()
         mock_ltm_cls.return_value = mock_ltm
 

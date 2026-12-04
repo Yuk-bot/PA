@@ -1,9 +1,13 @@
 from __future__ import annotations
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 import logging
 
+from agent_runtime.base.agent import BaseRuntimeAgent
+from agent_runtime.orchestrator.registry import register_agent
+from agent_runtime.schemas.models import AgentResponse, ExecutionContext
 from agents.planning.schemas import SubtaskSchema, TaskPlanSchema
+from agents.planning.schemas import PriorityInput, PriorityOutput
 
 logger = logging.getLogger("agents.planning.priority")
 
@@ -141,3 +145,38 @@ def prioritize_tasks(
 
     task_plans.sort(key=lambda tp: tp.priority_score, reverse=True)
     return task_plans
+
+
+@register_agent("PriorityAgent")
+class PriorityPlanningAgent(BaseRuntimeAgent):
+    def __init__(self) -> None:
+        super().__init__(
+            name="PriorityAgent",
+            description="Ranks task plans using priority, deadlines, subtasks, and available time.",
+            input_schema=PriorityInput,
+            output_schema=PriorityOutput,
+            state_permissions={"*": "r", "task_plans": "rw"},
+            memory_permissions={"working": "*", "session": "*"},
+            retry_policy={"max_retries": 1, "backoff": 1.5},
+        )
+
+    async def run(
+        self,
+        context: ExecutionContext,
+        input_data: Dict,
+    ) -> AgentResponse:
+        request = PriorityInput.model_validate(input_data)
+        task_plans = prioritize_tasks(
+            request.tasks,
+            request.subtasks_map,
+            request.free_slots,
+            request.working_hours_per_day,
+            request.timezone_str,
+        )
+        return AgentResponse(
+            success=True,
+            output_data={
+                "task_plans": [plan.model_dump(mode="json") for plan in task_plans]
+            },
+            metadata={"mock_confidence": 0.95},
+        )

@@ -1,3 +1,4 @@
+import { runWorkflow } from "./runService";
 import { API_BASE } from './apiConfig';
 
 const BASE_URL = API_BASE;
@@ -64,19 +65,24 @@ export async function disconnectGmail(token) {
   return res.json();
 }
 
-export async function syncGmail(token, force = false) {
-  const res = await fetch(`${BASE_URL}/inbox/sync`, {
-    method: "POST",
-    headers: authHeaders(token),
-    body: JSON.stringify({ force_sync: force }),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Sync failed (${res.status})`);
-  }
-
-  return res.json();
+export async function syncGmail(token, force = false, onProgress) {
+  const result = await runWorkflow(
+    token,
+    "inbox_sync",
+    { deep_sync: force },
+    onProgress
+  );
+  return {
+    success: true,
+    suggestions_created: result.suggestions_created || 0,
+    emails_fetched: result.emails_fetched || 0,
+    emails_processed: result.emails_processed || 0,
+    emails_filtered: result.emails_filtered || 0,
+    duplicates_detected: result.duplicates_detected || 0,
+    calendar_matches: result.calendar_matches || 0,
+    suggestion_ids: result.suggested_task_ids || [],
+    warnings: result.warnings || [],
+  };
 }
 
 export async function getGmailSuggestions(token) {

@@ -97,7 +97,10 @@ class InboxIntelligenceAgent(BaseRuntimeAgent):
             memory_permissions={
                 "working": "*",
                 "session": "*",
-                "long_term": "*",
+                "long_term": {
+                    "sender_importance": "r",
+                    "ignored_senders": "r",
+                },
             },
             retry_policy={"max_retries": 2, "backoff": 2.0},
         )
@@ -145,9 +148,12 @@ class InboxIntelligenceAgent(BaseRuntimeAgent):
             # ------------------------------------------------------------------
             # STEP 3: Read Memory
             # ------------------------------------------------------------------
-            long_term_data = await long_term_mem.get_all(uid, session_id)
-            sender_importance: Dict[str, float] = long_term_data.get("sender_importance", {})
-            ignored_senders: List[str] = long_term_data.get("ignored_senders", [])
+            sender_importance: Dict[str, float] = await long_term_mem.get(
+                uid, session_id, "sender_importance"
+            ) or {}
+            ignored_senders: List[str] = await long_term_mem.get(
+                uid, session_id, "ignored_senders"
+            ) or []
 
             await working_mem.set(uid, session_id, "execution_start", start_time)
             await working_mem.set(uid, session_id, "sync_state", sync_state.model_dump())

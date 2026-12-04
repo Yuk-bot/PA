@@ -2,10 +2,15 @@ from __future__ import annotations
 import json
 import logging
 import os
+import asyncio
 from typing import Dict, List
 from uuid import uuid4
 
+from agent_runtime.base.agent import BaseRuntimeAgent
+from agent_runtime.orchestrator.registry import register_agent
+from agent_runtime.schemas.models import AgentResponse, ExecutionContext
 from agents.planning.schemas import SubtaskSchema
+from agents.planning.schemas import DecompositionInput, DecompositionOutput
 
 logger = logging.getLogger("agents.planning.decomposition")
 
@@ -95,3 +100,51 @@ def decompose_task(task: Dict) -> List[SubtaskSchema]:
 
 def decompose_all_tasks(tasks: List[Dict]) -> Dict[str, List[SubtaskSchema]]:
     return {(task.get("id") or task.get("task_id", "")): decompose_task(task) for task in tasks}
+
+
+async def decompose_all_tasks_parallel(
+    tasks: List[Dict],
+    max_concurrency: int = 4,
+) -> Dict[str, List[SubtaskSchema]]:
+    semaphore = asyncio.Semaphore(max_concurrency)
+
+    async def decompose(task: Dict) -> tuple[str, List[SubtaskSchema]]:
+        async with semaphore:
+            result = await asyncio.to_thread(decompose_task, task)
+        task_id = task.get("id") or task.get("task_id", "")
+        return task_id, result
+
+    results = await asyncio.gather(*(decompose(task) for task in tasks))
+    return dict(results)
+
+
+@register_agent("TaskDecompositionAgent")
+class TaskDecompositionAgent(BaseRuntimeAgent):
+    def __init__(self) -> None:
+        super().__init__(
+            name="TaskDecompositionAgent",
+            description="Breaks independent user tasks into ordered, actionable subtasks.",
+            input_schema=DecompositionInput,
+            output_schema=DecompositionOutput,
+            state_permissions={"*": "r", "subtasks_map": "rw"},
+            memory_permissions={"working": "*", "session": "*"},
+            retry_policy={"max_retries": 1, "backoff": 1.5},
+        )
+
+    async def run(
+        self,
+        context: ExecutionContext,
+        input_data: Dict,
+    ) -> AgentResponse:
+        request = DecompositionInput.model_validate(input_data)
+        result = await decompose_all_tasks_parallel(request.tasks)
+        return AgentResponse(
+            success=True,
+            output_data={
+                "subtasks_map": {
+                    task_id: [subtask.model_dump(mode="json") for subtask in subtasks]
+                    for task_id, subtasks in result.items()
+                }
+            },
+            metadata={"mock_confidence": 0.95},
+        )
