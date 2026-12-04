@@ -224,13 +224,7 @@ async def test_mixed_schedule_regression_fixed_input(monkeypatch):
     assert len(saved) == 1
 
 
-@pytest.mark.asyncio
-async def test_schedule_tool_loop_uses_tools_and_stays_within_iteration_cap(monkeypatch):
-    from types import SimpleNamespace
-
-    import agents.planning.planner_agent as planner
-
-    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "true")
+def _schedule_tool_loop_inputs():
     task_plans = [
         TaskPlanSchema(
             task_id="task-1",
@@ -245,6 +239,7 @@ async def test_schedule_tool_loop_uses_tools_and_stays_within_iteration_cap(monk
             task_title="Task 2",
             subtasks=[
                 SubtaskSchema(subtask_id="b1", task_id="task-2", title="B1", estimated_minutes=30),
+                SubtaskSchema(subtask_id="b2", task_id="task-2", title="B2", estimated_minutes=30, order=1),
             ],
         ),
     ]
@@ -256,58 +251,44 @@ async def test_schedule_tool_loop_uses_tools_and_stays_within_iteration_cap(monk
             date_str="2026-01-01",
         )
     ]
+    return task_plans, free_slots
 
-    class FakeModels:
-        def __init__(self):
-            self.calls = 0
 
-        def generate_content(self, **kwargs):
-            self.calls += 1
-            tool_calls = {
-                1: ("get_free_slots", {}),
-                2: ("propose_schedule", {}),
-                3: (
-                    "check_conflicts",
-                    {
-                        "schedule": [
-                            {
-                                "task_id": "task-1",
-                                "subtask_id": "a1",
-                                "start": "2026-01-01T09:00:00",
-                                "end": "2026-01-01T09:30:00",
-                            },
-                            {
-                                "task_id": "task-1",
-                                "subtask_id": "a2",
-                                "start": "2026-01-01T09:30:00",
-                                "end": "2026-01-01T10:00:00",
-                            },
-                            {
-                                "task_id": "task-2",
-                                "subtask_id": "b1",
-                                "start": "2026-01-01T10:00:00",
-                                "end": "2026-01-01T10:30:00",
-                            },
-                        ]
-                    },
-                ),
-            }
-            tool_call = tool_calls.get(self.calls)
-            function_call = (
-                SimpleNamespace(name=tool_call[0], args=tool_call[1])
-                if tool_call
-                else None
+def _schedule_tool_response(name, args):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        candidates=[
+            SimpleNamespace(
+                content=SimpleNamespace(
+                    parts=[
+                        SimpleNamespace(
+                            function_call=SimpleNamespace(name=name, args=args),
+                            text=None,
+                        )
+                    ]
+                )
             )
-            part = SimpleNamespace(function_call=function_call, text="done")
-            return SimpleNamespace(
-                candidates=[
-                    SimpleNamespace(content=SimpleNamespace(parts=[part]))
-                ]
-            )
+        ]
+    )
 
-    models = FakeModels()
-    monkeypatch.setattr(planner, "_get_tool_loop_client", lambda: SimpleNamespace(models=models))
-    result = await ScheduleGenerationAgent().run(
+
+def _schedule_text_response():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        candidates=[
+            SimpleNamespace(
+                content=SimpleNamespace(
+                    parts=[SimpleNamespace(function_call=None, text="finished")]
+                )
+            )
+        ]
+    )
+
+
+def _schedule_tool_run_args(task_plans, free_slots):
+    return (
         ExecutionContext(
             user_id="fixed-user",
             session_id="fixed-session",
@@ -317,76 +298,191 @@ async def test_schedule_tool_loop_uses_tools_and_stays_within_iteration_cap(monk
         {"task_plans": task_plans, "free_slots": free_slots},
     )
 
-    assert result.success
-    assert models.calls == 4
-    assert result.metadata["tool_loop_iterations"] == 4
-    assert result.metadata["tool_loop_iterations"] <= 5
-    assert [
-        subtask["subtask_id"]
-        for task_plan in result.output_data["plan"]["task_plans"]
-        for subtask in task_plan["subtasks"]
-    ] == ["a1", "a2", "b1"]
-
 
 @pytest.mark.asyncio
-async def test_schedule_tool_loop_falls_back_at_five_iterations(monkeypatch):
+async def test_schedule_tool_loop_uses_valid_model_placements(monkeypatch):
     from types import SimpleNamespace
 
     import agents.planning.planner_agent as planner
 
     monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "true")
-    task_plans = [
-        TaskPlanSchema(
-            task_id="task-1",
-            task_title="Task 1",
-            subtasks=[
-                SubtaskSchema(subtask_id="a1", task_id="task-1", title="A1", estimated_minutes=30),
-            ],
-        )
-    ]
-    free_slots = [
-        FreeSlotItem(
-            start=datetime(2026, 1, 1, 9),
-            end=datetime(2026, 1, 1, 11),
-            duration_minutes=120,
-            date_str="2026-01-01",
-        )
+    task_plans, free_slots = _schedule_tool_loop_inputs()
+    model_schedule = [
+        {"task_id": "task-1", "subtask_id": "a1", "start": "2026-01-01T09:00:00", "end": "2026-01-01T09:30:00"},
+        {"task_id": "task-1", "subtask_id": "a2", "start": "2026-01-01T09:30:00", "end": "2026-01-01T10:00:00"},
+        {"task_id": "task-2", "subtask_id": "b1", "start": "2026-01-01T10:00:00", "end": "2026-01-01T10:30:00"},
+        {"task_id": "task-2", "subtask_id": "b2", "start": "2026-01-01T10:30:00", "end": "2026-01-01T11:00:00"},
     ]
 
     class FakeModels:
-        def __init__(self):
-            self.calls = 0
+        calls = 0
 
         def generate_content(self, **kwargs):
             self.calls += 1
-            part = SimpleNamespace(
-                function_call=SimpleNamespace(name="get_free_slots", args={}),
-                text=None,
-            )
-            return SimpleNamespace(
-                candidates=[
-                    SimpleNamespace(content=SimpleNamespace(parts=[part]))
-                ]
+            declarations = kwargs["config"].tools[0].function_declarations
+            propose = next(item for item in declarations if item.name == "propose_schedule")
+            assert propose.parameters.required == ["schedule"]
+            return _schedule_tool_response("propose_schedule", {"schedule": model_schedule})
+
+    models = FakeModels()
+    monkeypatch.setattr(planner, "_get_tool_loop_client", lambda: SimpleNamespace(models=models))
+    result = await ScheduleGenerationAgent().run(*_schedule_tool_run_args(task_plans, free_slots))
+
+    assert result.success
+    assert models.calls == 1
+    assert result.metadata["tool_loop_iterations"] == 1
+    assert result.metadata["schedule_source"] == "model"
+    actual_schedule = [
+        {
+            "task_id": task_plan["task_id"],
+            "subtask_id": subtask["subtask_id"],
+            "start": subtask["scheduled_start"],
+            "end": subtask["scheduled_end"],
+        }
+        for task_plan in result.output_data["plan"]["task_plans"]
+        for subtask in task_plan["subtasks"]
+    ]
+    assert actual_schedule == model_schedule
+
+
+@pytest.mark.asyncio
+async def test_schedule_tool_loop_revises_conflicting_proposal(monkeypatch):
+    from types import SimpleNamespace
+
+    import agents.planning.planner_agent as planner
+
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "true")
+    task_plans, free_slots = _schedule_tool_loop_inputs()
+    conflicting_schedule = [
+        {"task_id": "task-1", "subtask_id": "a1", "start": "2026-01-01T09:00:00", "end": "2026-01-01T09:30:00"},
+        {"task_id": "task-1", "subtask_id": "a2", "start": "2026-01-01T09:15:00", "end": "2026-01-01T09:45:00"},
+        {"task_id": "task-2", "subtask_id": "b1", "start": "2026-01-01T10:00:00", "end": "2026-01-01T10:30:00"},
+        {"task_id": "task-2", "subtask_id": "b2", "start": "2026-01-01T10:30:00", "end": "2026-01-01T11:00:00"},
+    ]
+    corrected_schedule = [
+        {"task_id": "task-1", "subtask_id": "a1", "start": "2026-01-01T09:00:00", "end": "2026-01-01T09:30:00"},
+        {"task_id": "task-1", "subtask_id": "a2", "start": "2026-01-01T09:30:00", "end": "2026-01-01T10:00:00"},
+        {"task_id": "task-2", "subtask_id": "b1", "start": "2026-01-01T10:00:00", "end": "2026-01-01T10:30:00"},
+        {"task_id": "task-2", "subtask_id": "b2", "start": "2026-01-01T10:30:00", "end": "2026-01-01T11:00:00"},
+    ]
+
+    class FakeModels:
+        calls = 0
+
+        def generate_content(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return _schedule_tool_response(
+                    "propose_schedule",
+                    {"schedule": conflicting_schedule},
+                )
+            previous_tool_result = kwargs["contents"][-1].model_dump(mode="json")
+            assert "overlap" in str(previous_tool_result)
+            return _schedule_tool_response(
+                "propose_schedule",
+                {"schedule": corrected_schedule},
             )
 
     models = FakeModels()
     monkeypatch.setattr(planner, "_get_tool_loop_client", lambda: SimpleNamespace(models=models))
-    result = await ScheduleGenerationAgent().run(
-        ExecutionContext(
-            user_id="fixed-user",
-            session_id="fixed-session",
-            execution_id="fixed-execution",
-            metadata=ExecutionMetadata(execution_id="fixed-execution"),
-        ),
-        {"task_plans": task_plans, "free_slots": free_slots},
+    result = await ScheduleGenerationAgent().run(*_schedule_tool_run_args(task_plans, free_slots))
+
+    assert result.success
+    assert models.calls == 2
+    assert result.metadata["tool_loop_iterations"] == 2
+    assert result.metadata["schedule_source"] == "model"
+    assert result.output_data["plan"]["task_plans"][1]["subtasks"][0]["scheduled_start"] == (
+        "2026-01-01T10:00:00"
     )
+
+
+@pytest.mark.asyncio
+async def test_schedule_tool_loop_falls_back_after_five_invalid_proposals(monkeypatch):
+    from types import SimpleNamespace
+
+    import agents.planning.planner_agent as planner
+    import agents.planning.schemas as planning_schemas
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def utcnow(cls):
+            return cls(2026, 1, 1, 8)
+
+    monkeypatch.setattr(planning_schemas, "datetime", FixedDateTime)
+    monkeypatch.setattr(planner, "uuid4", lambda: "fixed-plan-id")
+    task_plans, free_slots = _schedule_tool_loop_inputs()
+    context, input_data = _schedule_tool_run_args(task_plans, free_slots)
+
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "false")
+    deterministic_result = await ScheduleGenerationAgent().run(context, input_data)
+
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "true")
+    invalid_schedule = [
+        {"task_id": "task-1", "subtask_id": "a1", "start": "2026-01-01T12:00:00", "end": "2026-01-01T12:30:00"},
+        {"task_id": "task-1", "subtask_id": "a2", "start": "2026-01-01T12:30:00", "end": "2026-01-01T13:00:00"},
+        {"task_id": "task-2", "subtask_id": "b1", "start": "2026-01-01T13:00:00", "end": "2026-01-01T13:30:00"},
+        {"task_id": "task-2", "subtask_id": "b2", "start": "2026-01-01T13:30:00", "end": "2026-01-01T14:00:00"},
+    ]
+
+    class FakeModels:
+        calls = 0
+
+        def generate_content(self, **kwargs):
+            self.calls += 1
+            assert kwargs["contents"]
+            return _schedule_tool_response(
+                "propose_schedule",
+                {"schedule": invalid_schedule},
+            )
+
+    models = FakeModels()
+    monkeypatch.setattr(planner, "_get_tool_loop_client", lambda: SimpleNamespace(models=models))
+    result = await ScheduleGenerationAgent().run(context, input_data)
 
     assert result.success
     assert models.calls == 5
     assert result.metadata["tool_loop_iterations"] == 5
-    assert result.output_data["plan"]["task_plans"][0]["subtasks"][0]["scheduled_start"] == (
-        "2026-01-01T09:00:00"
-    )
+    assert result.metadata["schedule_source"] == "deterministic_fallback"
+    assert result.output_data["plan"] == deterministic_result.output_data["plan"]
+
+
+@pytest.mark.asyncio
+async def test_schedule_tool_loop_rejects_interleaved_task_order(monkeypatch):
+    from types import SimpleNamespace
+
+    import agents.planning.planner_agent as planner
+
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "true")
+    task_plans, free_slots = _schedule_tool_loop_inputs()
+    interleaved_schedule = [
+        {"task_id": "task-1", "subtask_id": "a1", "start": "2026-01-01T09:00:00", "end": "2026-01-01T09:30:00"},
+        {"task_id": "task-2", "subtask_id": "b1", "start": "2026-01-01T09:30:00", "end": "2026-01-01T10:00:00"},
+        {"task_id": "task-1", "subtask_id": "a2", "start": "2026-01-01T10:00:00", "end": "2026-01-01T10:30:00"},
+        {"task_id": "task-2", "subtask_id": "b2", "start": "2026-01-01T10:30:00", "end": "2026-01-01T11:00:00"},
+    ]
+
+    class FakeModels:
+        calls = 0
+        conflict_result = ""
+
+        def generate_content(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return _schedule_tool_response(
+                    "propose_schedule",
+                    {"schedule": interleaved_schedule},
+                )
+            self.conflict_result = str(kwargs["contents"][-1].model_dump(mode="json"))
+            return _schedule_text_response()
+
+    models = FakeModels()
+    monkeypatch.setattr(planner, "_get_tool_loop_client", lambda: SimpleNamespace(models=models))
+    result = await ScheduleGenerationAgent().run(*_schedule_tool_run_args(task_plans, free_slots))
+
+    assert result.success
+    assert models.calls == 2
+    assert "order" in models.conflict_result.lower()
+    assert result.metadata["schedule_source"] == "deterministic_fallback"
 
 
 @pytest.mark.asyncio

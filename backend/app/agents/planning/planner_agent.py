@@ -85,8 +85,17 @@ def _schedule_tool_declarations(types):
         ),
         types.FunctionDeclaration(
             name="propose_schedule",
-            description="Run the existing sequential scheduler for the supplied tasks and slots.",
-            parameters=types.Schema(type=object_type, properties={}),
+            description="Submit your proposed sequential schedule for validation.",
+            parameters=types.Schema(
+                type=object_type,
+                properties={
+                    "schedule": types.Schema(
+                        type=types.Type.ARRAY,
+                        items=schedule_item,
+                    )
+                },
+                required=["schedule"],
+            ),
         ),
     ]
 
@@ -303,11 +312,168 @@ def _check_schedule_conflicts(
                 )
         intervals.append((start, end, item.get("subtask_id", "unknown")))
 
-        deadline = _parse_deadline(task_deadlines.get(item.get("task_id")), timezone_str)
+        task_id = item.get("task_id")
+        deadline = _parse_deadline(
+            task_deadlines.get(task_id) if isinstance(task_id, str) else None,
+            timezone_str,
+        )
         if deadline and end > deadline:
             conflicts.append(f"subtask {item.get('subtask_id', 'unknown')} is after its deadline")
 
     return {"conflicts": conflicts}
+
+
+def _validate_model_schedule(
+    proposed_schedule: Any,
+    task_plans: List[TaskPlanSchema],
+    free_slots: List[FreeSlotItem],
+    timezone_str: str,
+) -> Dict[str, List[str]]:
+    conflicts = list(
+        _check_schedule_conflicts(
+            proposed_schedule,
+            task_plans,
+            free_slots,
+            timezone_str,
+        )["conflicts"]
+    )
+    if not isinstance(proposed_schedule, list):
+        return {"conflicts": conflicts}
+
+    subtask_positions = {
+        (task_plan.task_id, subtask.subtask_id): (task_index, subtask_index)
+        for task_index, task_plan in enumerate(task_plans)
+        for subtask_index, subtask in enumerate(task_plan.subtasks)
+    }
+    placement_counts = {key: 0 for key in subtask_positions}
+    ordered_placements = []
+
+    for item in proposed_schedule:
+        if not isinstance(item, dict):
+            continue
+        task_id = item.get("task_id")
+        subtask_id = item.get("subtask_id")
+        if not isinstance(task_id, str) or not isinstance(subtask_id, str):
+            conflicts.append(f"unknown task or subtask id: {task_id}/{subtask_id}")
+            continue
+        key = (task_id, subtask_id)
+        if key not in subtask_positions:
+            conflicts.append(f"unknown task or subtask id: {task_id}/{subtask_id}")
+            continue
+
+        placement_counts[key] += 1
+        if placement_counts[key] > 1:
+            conflicts.append(f"subtask {subtask_id} must be scheduled exactly once")
+
+        try:
+            start = datetime.fromisoformat(item["start"].replace("Z", "+00:00")).replace(
+                tzinfo=None
+            )
+        except (KeyError, AttributeError, TypeError, ValueError):
+            continue
+        task_index, subtask_index = subtask_positions[key]
+        ordered_placements.append((start, task_index, subtask_index, task_id, subtask_id))
+
+    for (task_id, subtask_id), count in placement_counts.items():
+        if count == 0:
+            conflicts.append(f"subtask {subtask_id} must be scheduled exactly once")
+
+    ordered_placements.sort(key=lambda placement: placement[0])
+    previous_task_index = -1
+    previous_subtask_index = -1
+    for _, task_index, subtask_index, task_id, subtask_id in ordered_placements:
+        if task_index < previous_task_index:
+            conflicts.append(
+                f"schedule violates task order: subtasks from {task_id} cannot precede "
+                "earlier tasks"
+            )
+        elif task_index == previous_task_index and subtask_index <= previous_subtask_index:
+            conflicts.append(
+                f"schedule violates original subtask order for task {task_id} at {subtask_id}"
+            )
+        if task_index != previous_task_index:
+            previous_task_index = task_index
+            previous_subtask_index = subtask_index
+        else:
+            previous_subtask_index = max(previous_subtask_index, subtask_index)
+
+    return {"conflicts": list(dict.fromkeys(conflicts))}
+
+
+def _global_plan_from_model_schedule(
+    uid: str,
+    schedule: List[Dict[str, str]],
+    task_plans: List[TaskPlanSchema],
+    preferred_session_duration: int,
+) -> GlobalPlan:
+    placements = {
+        (item["task_id"], item["subtask_id"]): item
+        for item in schedule
+    }
+    scheduled_plans = []
+    total_scheduled_minutes = 0.0
+    breaks_inserted = 0
+    work_since_break = 0.0
+    all_warnings = []
+    dates_used = set()
+
+    for task_plan in task_plans:
+        scheduled_subtasks = []
+        for subtask in task_plan.subtasks:
+            placement = placements[(task_plan.task_id, subtask.subtask_id)]
+            start = datetime.fromisoformat(
+                placement["start"].replace("Z", "+00:00")
+            ).replace(tzinfo=None)
+            end = datetime.fromisoformat(
+                placement["end"].replace("Z", "+00:00")
+            ).replace(tzinfo=None)
+            duration_minutes = (end - start).total_seconds() / 60
+            if work_since_break >= preferred_session_duration:
+                breaks_inserted += 1
+                work_since_break = 0
+            work_since_break += duration_minutes
+            total_scheduled_minutes += duration_minutes
+            dates_used.add(start.date())
+            scheduled_subtasks.append(
+                subtask.model_copy(
+                    update={
+                        "scheduled_start": placement["start"],
+                        "scheduled_end": placement["end"],
+                    }
+                )
+            )
+
+        if task_plan.warning and task_plan.warning not in all_warnings:
+            all_warnings.append(task_plan.warning)
+        scheduled_plans.append(
+            task_plan.model_copy(update={"subtasks": scheduled_subtasks})
+        )
+
+    span_days = 0
+    if len(dates_used) > 1:
+        span_days = (max(dates_used) - min(dates_used)).days + 1
+    elif dates_used:
+        span_days = 1
+
+    all_subtasks = [subtask for plan in scheduled_plans for subtask in plan.subtasks]
+    summary = PlanSummary(
+        total_tasks=len(scheduled_plans),
+        tasks_scheduled=sum(1 for plan in scheduled_plans if plan.can_complete_on_time),
+        tasks_cannot_complete=sum(1 for plan in scheduled_plans if not plan.can_complete_on_time),
+        total_subtasks=len(all_subtasks),
+        scheduled_subtasks=len(all_subtasks),
+        unscheduled_subtasks=0,
+        total_scheduled_hours=round(total_scheduled_minutes / 60, 1),
+        warnings=all_warnings,
+        breaks_inserted=breaks_inserted,
+        schedule_days_span=span_days,
+    )
+    return GlobalPlan(
+        user_id=uid,
+        status="active",
+        summary=summary,
+        task_plans=scheduled_plans,
+    )
 
 
 async def _run_schedule_tool_loop(
@@ -319,7 +485,7 @@ async def _run_schedule_tool_loop(
         return None, 0
 
     iterations = 0
-    proposal = None
+    proposal: Optional[GlobalPlan] = None
     try:
         from google.genai import types
 
@@ -332,23 +498,35 @@ async def _run_schedule_tool_loop(
             return {"free_slots": [slot.model_dump(mode="json") for slot in slots]}
 
         def check_conflicts(args: Dict[str, Any]) -> Dict[str, List[str]]:
-            return _check_schedule_conflicts(
+            return _validate_model_schedule(
                 args.get("schedule"),
                 request.task_plans,
                 slots,
                 request.timezone_str,
             )
 
-        def propose_schedule(_args: Dict[str, Any]) -> Dict[str, Any]:
+        def propose_schedule(args: Dict[str, Any]) -> Dict[str, Any]:
             nonlocal proposal
-            proposal = generate_global_plan(
-                context.user_id,
+            schedule = args.get("schedule")
+            validation = _validate_model_schedule(
+                schedule,
                 request.task_plans,
                 slots,
-                request.preferred_session_duration,
                 request.timezone_str,
             )
-            return {"plan": proposal.model_dump(mode="json")}
+            if validation["conflicts"]:
+                proposal = None
+                return validation
+            proposal = _global_plan_from_model_schedule(
+                context.user_id,
+                schedule,
+                request.task_plans,
+                request.preferred_session_duration,
+            )
+            return {
+                "conflicts": [],
+                "plan": proposal.model_dump(mode="json"),
+            }
 
         tools = {
             "get_free_slots": read_free_slots,
@@ -357,9 +535,10 @@ async def _run_schedule_tool_loop(
         }
         declarations = _schedule_tool_declarations(types)
         prompt = (
-            "Schedule these prioritized task subtasks using the approved tools. First inspect available "
-            "free slots, propose a schedule, and check its conflicts. Use tools instead of inventing times. "
-            "The schedule must preserve the supplied task-by-task order.\n\n"
+            "Create the schedule placements yourself. Use get_free_slots to inspect availability, then "
+            "call propose_schedule with a schedule list containing task_id, subtask_id, start, and end "
+            "for every subtask. Revise the proposal if the tool returns conflicts. Do not interleave "
+            "tasks: preserve input task order and each task's original subtask order.\n\n"
             f"Task plans: {json.dumps([plan.model_dump(mode='json') for plan in request.task_plans])}\n"
             f"Free slots: {json.dumps([slot.model_dump(mode='json') for slot in slots])}\n"
             f"Preferred session duration: {request.preferred_session_duration}\n"
@@ -386,8 +565,6 @@ async def _run_schedule_tool_loop(
             )
             candidates = response.candidates or []
             if not candidates or not candidates[0].content:
-                if proposal:
-                    return proposal, iterations
                 raise ValueError("Gemini returned no tool-loop response.")
 
             model_content = candidates[0].content
@@ -397,8 +574,6 @@ async def _run_schedule_tool_loop(
                 if part.function_call
             ]
             if not function_calls:
-                if proposal:
-                    return proposal, iterations
                 raise ValueError("Gemini ended the tool loop before proposing a schedule.")
 
             contents.append(model_content)
@@ -421,6 +596,9 @@ async def _run_schedule_tool_loop(
                         ],
                     )
                 )
+
+            if proposal is not None:
+                return proposal, iterations
 
             if iterations == MAX_TOOL_LOOP_ITERATIONS:
                 return None, iterations
@@ -453,8 +631,11 @@ class ScheduleGenerationAgent(BaseRuntimeAgent):
         loop_enabled = _tool_loop_enabled()
         loop_iterations = 0
         plan = None
+        schedule_source = "deterministic_fallback"
         if loop_enabled:
             plan, loop_iterations = await _run_schedule_tool_loop(context, request)
+            if plan is not None:
+                schedule_source = "model"
         if plan is None:
             plan = generate_global_plan(
                 context.user_id,
@@ -466,6 +647,7 @@ class ScheduleGenerationAgent(BaseRuntimeAgent):
         metadata = {"mock_confidence": 0.95}
         if loop_enabled:
             metadata["tool_loop_iterations"] = loop_iterations
+            metadata["schedule_source"] = schedule_source
         output_data = {"plan": plan.model_dump(mode="json")}
         if any(not task_plan.can_complete_on_time for task_plan in plan.task_plans):
             output_data["replan_suggestion"] = {
