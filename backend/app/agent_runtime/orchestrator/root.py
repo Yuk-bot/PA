@@ -32,6 +32,76 @@ _active_session_id: ContextVar[Optional[str]] = ContextVar(
 )
 
 
+def _planning_facts(
+    input_data: Dict[str, Any],
+    state_data: Dict[str, Any],
+) -> Dict[str, bool]:
+    def value(item: Any, key: str, default: Any = None) -> Any:
+        if isinstance(item, dict):
+            return item.get(key, default)
+        return getattr(item, key, default)
+
+    tasks = input_data.get("tasks") or state_data.get("tasks") or []
+    task_ids = [
+        value(task, "id") or value(task, "task_id")
+        for task in tasks
+        if value(task, "id") or value(task, "task_id")
+    ]
+    task_plans = input_data.get("task_plans") or state_data.get("task_plans")
+    subtasks_map = input_data.get("subtasks_map") or state_data.get("subtasks_map")
+    plans_by_id = {
+        value(task_plan, "task_id"): task_plan
+        for task_plan in task_plans or []
+        if value(task_plan, "task_id")
+    }
+    relevant_ids = task_ids or list(plans_by_id)
+
+    if task_plans:
+        has_subtasks = bool(relevant_ids) and all(
+            bool(value(plans_by_id.get(task_id), "subtasks", []))
+            for task_id in relevant_ids
+        )
+    elif isinstance(subtasks_map, dict):
+        relevant_ids = task_ids or list(subtasks_map)
+        has_subtasks = bool(relevant_ids) and all(
+            bool(subtasks_map.get(task_id)) for task_id in relevant_ids
+        )
+    else:
+        has_subtasks = bool(state_data.get("has_subtasks", False))
+
+    priority_flag = input_data.get(
+        "priority_scores_current",
+        state_data.get("priority_scores_current"),
+    )
+    if isinstance(priority_flag, bool):
+        priority_scores_current = priority_flag and has_subtasks
+    elif task_plans:
+        priority_scores_current = bool(relevant_ids) and all(
+            isinstance(value(plans_by_id.get(task_id), "priority_score"), (int, float))
+            and value(plans_by_id.get(task_id), "priority_score") > 0
+            and bool(value(plans_by_id.get(task_id), "subtasks", []))
+            for task_id in relevant_ids
+        )
+    else:
+        priority_scores = input_data.get("priority_scores") or state_data.get("priority_scores")
+        relevant_ids = task_ids or (list(priority_scores) if isinstance(priority_scores, dict) else [])
+        priority_scores_current = (
+            isinstance(priority_scores, dict)
+            and has_subtasks
+            and bool(relevant_ids)
+            and all(
+                isinstance(priority_scores.get(task_id), (int, float))
+                and priority_scores[task_id] > 0
+                for task_id in relevant_ids
+            )
+        )
+
+    return {
+        "has_subtasks": has_subtasks,
+        "priority_scores_current": priority_scores_current,
+    }
+
+
 class RootOrchestrator:
     def __init__(
         self,
@@ -116,6 +186,10 @@ class RootOrchestrator:
                     checkpoint.step_name,
                 )
 
+        state_mgr.set_system(
+            "planning_facts",
+            _planning_facts(input_data, state_mgr.to_dict()),
+        )
         state = ExecutionState(
             session_id=session_id,
             state_data=state_mgr.to_dict(),

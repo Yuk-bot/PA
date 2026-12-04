@@ -1,3 +1,4 @@
+import asyncio
 from typing import Dict, Any, Optional
 import datetime
 from pydantic import BaseModel, Field
@@ -59,7 +60,7 @@ class CheckpointManager:
         )
         
         doc_ref = self._get_collection(user_id, session_id).document(document_id)
-        doc_ref.set(checkpoint.model_dump())
+        await asyncio.to_thread(doc_ref.set, checkpoint.model_dump())
         return checkpoint
 
     async def load_checkpoint(
@@ -71,7 +72,7 @@ class CheckpointManager:
     ) -> Optional[Checkpoint]:
         checkpoint_id = f"{run_id}_{step_name}" if run_id else step_name
         doc_ref = self._get_collection(user_id, session_id).document(checkpoint_id)
-        doc = doc_ref.get()
+        doc = await asyncio.to_thread(doc_ref.get)
         if doc.exists:
             return Checkpoint.model_validate(doc.to_dict())
         return None
@@ -86,16 +87,12 @@ class CheckpointManager:
         if run_id:
             checkpoints = [
                 Checkpoint.model_validate(doc.to_dict())
-                for doc in query.stream()
+                for doc in await asyncio.to_thread(lambda: list(query.stream()))
             ]
             matching = [checkpoint for checkpoint in checkpoints if checkpoint.run_id == run_id]
             return max(matching, key=lambda checkpoint: checkpoint.timestamp, default=None)
-        docs = (
-            query
-            .order_by("timestamp", direction="DESCENDING")
-            .limit(1)
-            .stream()
-        )
+        latest_query = query.order_by("timestamp", direction="DESCENDING").limit(1)
+        docs = await asyncio.to_thread(lambda: list(latest_query.stream()))
         for doc in docs:
             return Checkpoint.model_validate(doc.to_dict())
         return None
@@ -107,8 +104,8 @@ class CheckpointManager:
         run_id: Optional[str] = None,
     ) -> None:
         query = self._get_collection(user_id, session_id)
-        docs = query.stream()
+        docs = await asyncio.to_thread(lambda: list(query.stream()))
         for doc in docs:
             if run_id and doc.to_dict().get("run_id") != run_id:
                 continue
-            doc.reference.delete()
+            await asyncio.to_thread(doc.reference.delete)

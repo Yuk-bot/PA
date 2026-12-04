@@ -1,3 +1,4 @@
+import asyncio
 from typing import Dict, Any, List, Optional
 import datetime
 from uuid import uuid4
@@ -43,7 +44,7 @@ class SessionManager:
 
     async def get_session(self, user_id: str, session_id: str) -> Optional[SessionData]:
         doc_ref = self._get_collection(user_id).document(session_id)
-        doc = doc_ref.get()
+        doc = await asyncio.to_thread(doc_ref.get)
         if doc.exists:
             return SessionData.model_validate(doc.to_dict())
         return None
@@ -51,14 +52,16 @@ class SessionManager:
     async def save_session(self, session: SessionData) -> None:
         session.updated_at = datetime.datetime.utcnow().timestamp()
         doc_ref = self._get_collection(session.user_id).document(session.id)
-        doc_ref.set(session.model_dump())
+        await asyncio.to_thread(doc_ref.set, session.model_dump())
 
     async def list_sessions(self, user_id: str) -> List[SessionData]:
-        docs = self._get_collection(user_id).stream()
+        collection = self._get_collection(user_id)
+        docs = await asyncio.to_thread(lambda: list(collection.stream()))
         sessions = []
         for doc in docs:
             sessions.append(SessionData.model_validate(doc.to_dict()))
         return sessions
 
     async def delete_session(self, user_id: str, session_id: str) -> None:
-        self._get_collection(user_id).document(session_id).delete()
+        doc_ref = self._get_collection(user_id).document(session_id)
+        await asyncio.to_thread(doc_ref.delete)

@@ -149,3 +149,22 @@ def get_multi_day_free_slots(
                 ))
 
     return free_slots
+
+
+def get_free_slots(
+    uid: str,
+    working_hours_start: str = "09:00",
+    working_hours_end: str = "18:00",
+    productive_hours_raw: Optional[List[str]] = None,
+    days_ahead: int = 14,
+    existing_slots: Optional[List[FreeSlotItem]] = None,
+) -> List[FreeSlotItem]:
+    if existing_slots is not None:
+        return [FreeSlotItem.model_validate(slot) for slot in existing_slots]
+    return get_multi_day_free_slots(
+        uid,
+        working_hours_start,
+        working_hours_end,
+        productive_hours_raw or [],
+        days_ahead,
+    )

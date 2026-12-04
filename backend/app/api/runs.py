@@ -2,6 +2,7 @@ import json
 import logging
 import asyncio
 import hashlib
+import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Literal, Optional
 from uuid import uuid4
@@ -9,6 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from google.api_core.exceptions import AlreadyExists
+from google.cloud import firestore
 
 from db.firebase import firebase_db
 from middleware.auth import verify_token
@@ -18,8 +20,7 @@ from agent_runtime.planner.adk_planner import WORKFLOW_STEPS
 logger = logging.getLogger("api.runs")
 router = APIRouter(prefix="/api/runs", tags=["Agent Runs"])
 MAX_ACTIVE_RUNS_PER_USER = 2
-_active_run_counts: Dict[str, int] = {}
-_active_runs_lock = asyncio.Lock()
+DEFAULT_INTERRUPTED_RUN_TIMEOUT_SECONDS = 3600
 
 
 class RunCreateRequest(BaseModel):
@@ -45,14 +46,111 @@ def _run_ref(user_id: str, run_id: str):
     )
 
 
+def _run_counter_ref(user_id: str):
+    return (
+        firebase_db.collection("users")
+        .document(user_id)
+        .collection("agent_run_counters")
+        .document("active")
+    )
+
+
+class ActiveRunLimitError(Exception):
+    pass
+
+
+def _execute_transaction(operation):
+    transaction = firebase_db.transaction()
+    return firestore.transactional(operation)(transaction)
+
+
+def _reserve_run_slot_sync(user_id: str, run_id: str, run_data: Dict[str, Any]):
+    run_ref = _run_ref(user_id, run_id)
+    runs_ref = firebase_db.collection("users").document(user_id).collection("agent_runs")
+    counter_ref = _run_counter_ref(user_id)
+
+    def reserve(transaction):
+        existing = run_ref.get(transaction=transaction)
+        if existing.exists:
+            return existing.to_dict()
+
+        counter = counter_ref.get(transaction=transaction)
+        if counter.exists:
+            active_count = int((counter.to_dict() or {}).get("active_count", 0))
+        else:
+            active_count = len(
+                list(
+                    runs_ref.where("status", "in", ["queued", "running"])
+                    .limit(MAX_ACTIVE_RUNS_PER_USER)
+                    .stream(transaction=transaction)
+                )
+            )
+        if active_count >= MAX_ACTIVE_RUNS_PER_USER:
+            raise ActiveRunLimitError
+
+        transaction.set(counter_ref, {
+            "active_count": active_count + 1,
+            "updated_at": run_data["created_at"],
+        })
+        transaction.create(run_ref, run_data)
+        return None
+
+    return _execute_transaction(reserve)
+
+
+def _finish_run_sync(
+    user_id: str,
+    run_id: str,
+    updates: Dict[str, Any],
+    stale_before: Optional[float] = None,
+) -> bool:
+    run_ref = _run_ref(user_id, run_id)
+    runs_ref = firebase_db.collection("users").document(user_id).collection("agent_runs")
+    counter_ref = _run_counter_ref(user_id)
+
+    def finish(transaction):
+        run = run_ref.get(transaction=transaction)
+        if not run.exists:
+            return False
+        run_data = run.to_dict() or {}
+        if run_data.get("status") not in {"queued", "running"}:
+            return False
+        if stale_before is not None and (
+            run_data.get("status") != "running"
+            or run_data.get("updated_at", 0) >= stale_before
+        ):
+            return False
+
+        counter = counter_ref.get(transaction=transaction)
+        if counter.exists:
+            active_count = int((counter.to_dict() or {}).get("active_count", 0))
+        else:
+            active_count = len(
+                list(
+                    runs_ref.where("status", "in", ["queued", "running"])
+                    .limit(MAX_ACTIVE_RUNS_PER_USER)
+                    .stream(transaction=transaction)
+                )
+            )
+        transaction.update(run_ref, updates)
+        transaction.set(counter_ref, {
+            "active_count": max(0, active_count - 1),
+            "updated_at": updates["updated_at"],
+        })
+        return True
+
+    return _execute_transaction(finish)
+
+
 async def _persist_progress(user_id: str, run_id: str, event: Dict[str, Any]) -> None:
     event_id = str(uuid4())
-    _run_ref(user_id, run_id).collection("events").document(event_id).set({
+    event_ref = _run_ref(user_id, run_id).collection("events").document(event_id)
+    await asyncio.to_thread(event_ref.set, {
         **event,
         "event_id": event_id,
         "created_at": datetime.now(timezone.utc).timestamp(),
     })
-    _run_ref(user_id, run_id).update({
+    await asyncio.to_thread(_run_ref(user_id, run_id).update, {
         "updated_at": datetime.now(timezone.utc).timestamp(),
         "current_step": event.get("agent") or event.get("type"),
     })
@@ -67,7 +165,7 @@ async def _execute_run(
 ) -> None:
     run_ref = _run_ref(user_id, run_id)
     try:
-        run_ref.update({
+        await asyncio.to_thread(run_ref.update, {
             "status": "running",
             "updated_at": datetime.now(timezone.utc).timestamp(),
         })
@@ -133,14 +231,19 @@ async def _execute_run(
                 "workflow": workflow,
                 "error": result.error,
             })
-        run_ref.update({
-            "status": "completed" if run_success else "failed",
-            "result": (
-                result.output_data if hasattr(result, "output_data") else result
-            ) if run_success else None,
-            "error": None if run_success else result.error,
-            "updated_at": datetime.now(timezone.utc).timestamp(),
-        })
+        await asyncio.to_thread(
+            _finish_run_sync,
+            user_id,
+            run_id,
+            {
+                "status": "completed" if run_success else "failed",
+                "result": (
+                    result.output_data if hasattr(result, "output_data") else result
+                ) if run_success else None,
+                "error": None if run_success else result.error,
+                "updated_at": datetime.now(timezone.utc).timestamp(),
+            },
+        )
     except Exception as exc:
         logger.exception("Agent run '%s' failed for user '%s'", run_id, user_id)
         try:
@@ -151,14 +254,16 @@ async def _execute_run(
             })
         except Exception:
             logger.exception("Could not save failure progress for run '%s'", run_id)
-        run_ref.update({
-            "status": "failed",
-            "error": str(exc),
-            "updated_at": datetime.now(timezone.utc).timestamp(),
-        })
-    finally:
-        async with _active_runs_lock:
-            _active_run_counts[user_id] = max(0, _active_run_counts.get(user_id, 1) - 1)
+        await asyncio.to_thread(
+            _finish_run_sync,
+            user_id,
+            run_id,
+            {
+                "status": "failed",
+                "error": str(exc),
+                "updated_at": datetime.now(timezone.utc).timestamp(),
+            },
+        )
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
@@ -197,50 +302,49 @@ async def start_run(
         run_id = hashlib.sha256(
             f"{user_id}:{request.workflow}:{request.idempotency_key}".encode()
         ).hexdigest()
-        existing_run = _run_ref(user_id, run_id).get()
+        existing_run = await asyncio.to_thread(_run_ref(user_id, run_id).get)
         if existing_run.exists:
             data = existing_run.to_dict()
             return {"run_id": run_id, "status": data.get("status", "queued")}
     else:
         run_id = str(uuid4())
 
-    async with _active_runs_lock:
-        active_docs = (
-            firebase_db.collection("users")
-            .document(user_id)
-            .collection("agent_runs")
-            .where("status", "in", ["queued", "running"])
-            .limit(MAX_ACTIVE_RUNS_PER_USER)
-            .stream()
-        )
-        persisted_active = sum(1 for _ in active_docs)
-        local_active = _active_run_counts.get(user_id, 0)
-        if max(persisted_active, local_active) >= MAX_ACTIVE_RUNS_PER_USER:
-            raise HTTPException(
-                status_code=429,
-                detail="Too many active workflows. Wait for a run to finish.",
-            )
-        _active_run_counts[user_id] = local_active + 1
-
     session_id = request.session_id or "personal_assistant"
     if session_id == run_id:
-        async with _active_runs_lock:
-            _active_run_counts[user_id] = max(0, _active_run_counts.get(user_id, 1) - 1)
         raise HTTPException(
             status_code=422,
             detail="session_id must be distinct from the generated run ID.",
         )
     now = datetime.now(timezone.utc).timestamp()
+    run_data = {
+        "run_id": run_id,
+        "user_id": user_id,
+        "workflow": request.workflow,
+        "session_id": session_id,
+        "status": "queued",
+        "created_at": now,
+        "updated_at": now,
+    }
     try:
-        _run_ref(user_id, run_id).create({
-            "run_id": run_id,
-            "user_id": user_id,
-            "workflow": request.workflow,
-            "session_id": session_id,
-            "status": "queued",
-            "created_at": now,
-            "updated_at": now,
-        })
+        existing_data = await asyncio.to_thread(
+            _reserve_run_slot_sync,
+            user_id,
+            run_id,
+            run_data,
+        )
+        if existing_data is not None:
+            return {"run_id": run_id, "status": existing_data.get("status", "queued")}
+    except ActiveRunLimitError:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many active workflows. Wait for a run to finish.",
+        )
+    except AlreadyExists:
+        existing_run = await asyncio.to_thread(_run_ref(user_id, run_id).get)
+        data = existing_run.to_dict() if existing_run.exists else {}
+        return {"run_id": run_id, "status": data.get("status", "queued")}
+
+    try:
         background_tasks.add_task(
             _execute_run,
             user_id,
@@ -249,25 +353,65 @@ async def start_run(
             session_id,
             request.input_data,
         )
-    except AlreadyExists:
-        async with _active_runs_lock:
-            _active_run_counts[user_id] = max(0, _active_run_counts.get(user_id, 1) - 1)
-        existing_run = _run_ref(user_id, run_id).get()
-        data = existing_run.to_dict() if existing_run.exists else {}
-        return {"run_id": run_id, "status": data.get("status", "queued")}
     except Exception:
-        async with _active_runs_lock:
-            _active_run_counts[user_id] = max(0, _active_run_counts.get(user_id, 1) - 1)
-        try:
-            _run_ref(user_id, run_id).update({
+        await asyncio.to_thread(
+            _finish_run_sync,
+            user_id,
+            run_id,
+            {
                 "status": "failed",
                 "error": "Could not queue workflow execution.",
                 "updated_at": datetime.now(timezone.utc).timestamp(),
-            })
-        except Exception:
-            logger.exception("Could not mark unqueued run '%s' as failed", run_id)
+            },
+        )
         raise
     return {"run_id": run_id, "status": "queued"}
+
+
+async def cleanup_interrupted_runs() -> int:
+    try:
+        timeout_seconds = int(
+            os.getenv(
+                "AGENT_RUN_INTERRUPTED_TIMEOUT_SECONDS",
+                str(DEFAULT_INTERRUPTED_RUN_TIMEOUT_SECONDS),
+            )
+        )
+        if timeout_seconds <= 0:
+            raise ValueError("timeout must be positive")
+    except ValueError:
+        logger.exception("Invalid AGENT_RUN_INTERRUPTED_TIMEOUT_SECONDS; using the default.")
+        timeout_seconds = DEFAULT_INTERRUPTED_RUN_TIMEOUT_SECONDS
+
+    now = datetime.now(timezone.utc).timestamp()
+    stale_before = now - timeout_seconds
+    user_docs = await asyncio.to_thread(
+        lambda: list(firebase_db.collection("users").stream())
+    )
+    cleaned = 0
+    for user_doc in user_docs:
+        user_id = user_doc.id
+        runs_ref = firebase_db.collection("users").document(user_id).collection("agent_runs")
+        stale_runs = await asyncio.to_thread(
+            lambda: list(
+                runs_ref.where("status", "==", "running")
+                .where("updated_at", "<", stale_before)
+                .stream()
+            )
+        )
+        for stale_run in stale_runs:
+            updated = await asyncio.to_thread(
+                _finish_run_sync,
+                user_id,
+                stale_run.id,
+                {
+                    "status": "failed",
+                    "error": "interrupted",
+                    "updated_at": now,
+                },
+                stale_before,
+            )
+            cleaned += int(updated)
+    return cleaned
 
 
 @router.get("/{run_id}")
@@ -275,7 +419,7 @@ async def get_run(
     run_id: str,
     user: dict = Depends(verify_token),
 ) -> Dict[str, Any]:
-    doc = _run_ref(user["uid"], run_id).get()
+    doc = await asyncio.to_thread(_run_ref(user["uid"], run_id).get)
     if not doc.exists:
         raise HTTPException(status_code=404, detail="Run not found.")
     return doc.to_dict()
@@ -287,12 +431,11 @@ async def get_run_events(
     user: dict = Depends(verify_token),
 ) -> Dict[str, Any]:
     run_ref = _run_ref(user["uid"], run_id)
-    if not run_ref.get().exists:
+    run_doc = await asyncio.to_thread(run_ref.get)
+    if not run_doc.exists:
         raise HTTPException(status_code=404, detail="Run not found.")
-    docs = (
-        run_ref.collection("events")
-        .order_by("created_at")
-        .limit(100)
-        .stream()
+    event_query = run_ref.collection("events").order_by("created_at").limit(100)
+    docs = await asyncio.to_thread(
+        lambda: list(event_query.stream())
     )
     return {"events": [doc.to_dict() for doc in docs]}

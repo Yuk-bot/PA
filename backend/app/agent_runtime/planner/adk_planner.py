@@ -58,17 +58,22 @@ class AdkPlanner:
             missing = [name for name in fallback if name not in registered]
             raise ValueError(f"Workflow '{workflow_name}' requires unregistered agents: {missing}")
 
+        facts = state.state_data.get("planning_facts", {})
+        if not isinstance(facts, dict):
+            facts = {}
+        default = self._default_steps(workflow_name, fallback, facts)
         if not self._client or len(fallback) < 2:
-            return list(fallback)
+            return default
 
         try:
             proposed = await asyncio.to_thread(
                 self._request_plan,
                 workflow_name,
                 fallback,
+                facts,
             )
-            if self._is_valid_plan(proposed, fallback):
-                return proposed
+            if self._is_valid_plan(proposed, fallback, default, facts):
+                return [step for step in proposed if step in default]
             logger.warning(
                 "Gemini proposed an invalid plan for workflow '%s'; using deterministic fallback.",
                 workflow_name,
@@ -78,9 +83,30 @@ class AdkPlanner:
                 "Gemini planner failed for workflow '%s'; using deterministic fallback.",
                 workflow_name,
             )
-        return list(fallback)
+        return default
 
-    def _request_plan(self, workflow_name: str, allowed_steps: List[str]) -> List[str]:
+    @staticmethod
+    def _default_steps(
+        workflow_name: str,
+        maximum_steps: List[str],
+        facts: Dict[str, Any],
+    ) -> List[str]:
+        if workflow_name not in {"generate_plan", "schedule_plan"}:
+            return list(maximum_steps)
+
+        completed = set()
+        if facts.get("has_subtasks"):
+            completed.add("TaskDecompositionAgent")
+        if facts.get("priority_scores_current"):
+            completed.add("PriorityAgent")
+        return [step for step in maximum_steps if step not in completed]
+
+    def _request_plan(
+        self,
+        workflow_name: str,
+        allowed_steps: List[str],
+        facts: Dict[str, Any],
+    ) -> List[str]:
         from google.genai import types
 
         step_schema = types.Schema(
@@ -110,8 +136,12 @@ class AdkPlanner:
         response = self._client.models.generate_content(
             model=os.getenv("AGENT_PLANNER_MODEL", "gemini-2.5-flash"),
             contents=(
-                f"Plan workflow '{workflow_name}'. The required agent steps are "
-                f"{allowed_steps}. Return those steps exactly once, in dependency-safe order."
+                f"Choose a dependency-safe subset of the approved steps for workflow "
+                f"'{workflow_name}'. Approved steps: {allowed_steps}. Facts about completed "
+                f"planning work: {facts}. Keep ScheduleGenerationAgent when it is approved. "
+                "Only omit TaskDecompositionAgent when subtasks already exist, and only omit "
+                "PriorityAgent when current priority scores already exist. Return each selected "
+                "step at most once and in dependency-safe order."
             ),
             config=config,
         )
@@ -129,8 +159,36 @@ class AdkPlanner:
         raise ValueError("Gemini did not return the required workflow function call.")
 
     @staticmethod
-    def _is_valid_plan(proposed: List[str], required: List[str]) -> bool:
-        if len(proposed) != len(required) or set(proposed) != set(required):
+    def _is_valid_plan(
+        proposed: List[str],
+        maximum_steps: List[str],
+        default_steps: List[str],
+        facts: Dict[str, Any],
+    ) -> bool:
+        if (
+            not isinstance(proposed, list)
+            or any(not isinstance(step, str) for step in proposed)
+            or len(proposed) != len(set(proposed))
+            or any(step not in maximum_steps for step in proposed)
+            or not set(default_steps).issubset(proposed)
+        ):
+            return False
+        if (
+            "TaskDecompositionAgent" in maximum_steps
+            and "TaskDecompositionAgent" not in proposed
+            and not facts.get("has_subtasks")
+        ):
+            return False
+        if (
+            "PriorityAgent" in maximum_steps
+            and "PriorityAgent" not in proposed
+            and not facts.get("priority_scores_current")
+        ):
+            return False
+        if (
+            "ScheduleGenerationAgent" in maximum_steps
+            and "ScheduleGenerationAgent" not in proposed
+        ):
             return False
         positions = {step: index for index, step in enumerate(proposed)}
         for step, dependencies in STEP_DEPENDENCIES.items():

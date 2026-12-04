@@ -1,12 +1,16 @@
 from __future__ import annotations
+import asyncio
+import json
+import os
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 import logging
 
 from agent_runtime.base.agent import BaseRuntimeAgent
 from agent_runtime.orchestrator.registry import register_agent
 from agent_runtime.schemas.models import AgentResponse, ExecutionContext
+from agents.planning.free_slot_service import get_free_slots
 from agents.planning.schemas import (
     FreeSlotItem,
     GlobalPlan,
@@ -21,6 +25,70 @@ logger = logging.getLogger("agents.planning.planner")
 
 DEFAULT_BREAK_MINUTES = 10
 LONG_SESSION_BREAK_MINUTES = 15
+MAX_TOOL_LOOP_ITERATIONS = 5
+
+
+def _tool_loop_enabled() -> bool:
+    return os.getenv("AGENT_TOOL_LOOP_ENABLED", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _get_tool_loop_client():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        return None
+    try:
+        from google import genai
+
+        return genai.Client(api_key=api_key)
+    except Exception:
+        logger.exception("Could not initialize Gemini schedule tool loop")
+        return None
+
+
+def _schedule_tool_declarations(types):
+    object_type = types.Type.OBJECT
+    string_type = types.Type.STRING
+    schedule_item = types.Schema(
+        type=object_type,
+        properties={
+            "task_id": types.Schema(type=string_type),
+            "subtask_id": types.Schema(type=string_type),
+            "start": types.Schema(type=string_type),
+            "end": types.Schema(type=string_type),
+        },
+        required=["task_id", "subtask_id", "start", "end"],
+    )
+    return [
+        types.FunctionDeclaration(
+            name="get_free_slots",
+            description="Read the free slots already calculated for this schedule.",
+            parameters=types.Schema(type=object_type, properties={}),
+        ),
+        types.FunctionDeclaration(
+            name="check_conflicts",
+            description="Check proposed schedule intervals against free slots and deadlines.",
+            parameters=types.Schema(
+                type=object_type,
+                properties={
+                    "schedule": types.Schema(
+                        type=types.Type.ARRAY,
+                        items=schedule_item,
+                    )
+                },
+                required=["schedule"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="propose_schedule",
+            description="Run the existing sequential scheduler for the supplied tasks and slots.",
+            parameters=types.Schema(type=object_type, properties={}),
+        ),
+    ]
 
 
 def _parse_deadline(deadline_str: Optional[str], timezone_str: str = "UTC") -> Optional[datetime]:
@@ -195,6 +263,174 @@ def generate_global_plan(
         task_plans=scheduled_plans,
     )
 
+
+def _check_schedule_conflicts(
+    proposed_schedule: Any,
+    task_plans: List[TaskPlanSchema],
+    free_slots: List[FreeSlotItem],
+    timezone_str: str,
+) -> Dict[str, List[str]]:
+    conflicts = []
+    task_deadlines = {task_plan.task_id: task_plan.task_deadline for task_plan in task_plans}
+    intervals = []
+
+    if not isinstance(proposed_schedule, list):
+        return {"conflicts": ["schedule must be a list"]}
+
+    for item in proposed_schedule:
+        if not isinstance(item, dict):
+            conflicts.append("schedule contains an invalid entry")
+            continue
+        try:
+            start = datetime.fromisoformat(item["start"].replace("Z", "+00:00")).replace(tzinfo=None)
+            end = datetime.fromisoformat(item["end"].replace("Z", "+00:00")).replace(tzinfo=None)
+        except (KeyError, AttributeError, TypeError, ValueError):
+            conflicts.append(f"invalid interval for subtask {item.get('subtask_id', 'unknown')}")
+            continue
+        if end <= start:
+            conflicts.append(f"invalid interval for subtask {item.get('subtask_id', 'unknown')}")
+            continue
+        if not any(
+            slot.start.replace(tzinfo=None) <= start
+            and end <= slot.end.replace(tzinfo=None)
+            for slot in free_slots
+        ):
+            conflicts.append(f"subtask {item.get('subtask_id', 'unknown')} is outside free slots")
+        for previous_start, previous_end, previous_id in intervals:
+            if start < previous_end and previous_start < end:
+                conflicts.append(
+                    f"subtasks {previous_id} and {item.get('subtask_id', 'unknown')} overlap"
+                )
+        intervals.append((start, end, item.get("subtask_id", "unknown")))
+
+        deadline = _parse_deadline(task_deadlines.get(item.get("task_id")), timezone_str)
+        if deadline and end > deadline:
+            conflicts.append(f"subtask {item.get('subtask_id', 'unknown')} is after its deadline")
+
+    return {"conflicts": conflicts}
+
+
+async def _run_schedule_tool_loop(
+    context: ExecutionContext,
+    request: ScheduleInput,
+) -> Tuple[Optional[GlobalPlan], int]:
+    client = _get_tool_loop_client()
+    if not client:
+        return None, 0
+
+    iterations = 0
+    proposal = None
+    try:
+        from google.genai import types
+
+        slots = get_free_slots(
+            context.user_id,
+            existing_slots=request.free_slots,
+        )
+
+        def read_free_slots(_args: Dict[str, Any]) -> Dict[str, Any]:
+            return {"free_slots": [slot.model_dump(mode="json") for slot in slots]}
+
+        def check_conflicts(args: Dict[str, Any]) -> Dict[str, List[str]]:
+            return _check_schedule_conflicts(
+                args.get("schedule"),
+                request.task_plans,
+                slots,
+                request.timezone_str,
+            )
+
+        def propose_schedule(_args: Dict[str, Any]) -> Dict[str, Any]:
+            nonlocal proposal
+            proposal = generate_global_plan(
+                context.user_id,
+                request.task_plans,
+                slots,
+                request.preferred_session_duration,
+                request.timezone_str,
+            )
+            return {"plan": proposal.model_dump(mode="json")}
+
+        tools = {
+            "get_free_slots": read_free_slots,
+            "check_conflicts": check_conflicts,
+            "propose_schedule": propose_schedule,
+        }
+        declarations = _schedule_tool_declarations(types)
+        prompt = (
+            "Schedule these prioritized task subtasks using the approved tools. First inspect available "
+            "free slots, propose a schedule, and check its conflicts. Use tools instead of inventing times. "
+            "The schedule must preserve the supplied task-by-task order.\n\n"
+            f"Task plans: {json.dumps([plan.model_dump(mode='json') for plan in request.task_plans])}\n"
+            f"Free slots: {json.dumps([slot.model_dump(mode='json') for slot in slots])}\n"
+            f"Preferred session duration: {request.preferred_session_duration}\n"
+            f"Timezone: {request.timezone_str}"
+        )
+        contents = [types.Content(role="user", parts=[types.Part(text=prompt)])]
+        config = types.GenerateContentConfig(
+            temperature=0,
+            tools=[types.Tool(function_declarations=declarations)],
+            tool_config=types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(
+                    mode="AUTO",
+                    allowed_function_names=list(tools),
+                )
+            ),
+        )
+
+        for iterations in range(1, MAX_TOOL_LOOP_ITERATIONS + 1):
+            response = await asyncio.to_thread(
+                client.models.generate_content,
+                model=os.getenv("AGENT_TOOL_LOOP_MODEL", "gemini-2.5-flash"),
+                contents=contents,
+                config=config,
+            )
+            candidates = response.candidates or []
+            if not candidates or not candidates[0].content:
+                if proposal:
+                    return proposal, iterations
+                raise ValueError("Gemini returned no tool-loop response.")
+
+            model_content = candidates[0].content
+            function_calls = [
+                part.function_call
+                for part in model_content.parts or []
+                if part.function_call
+            ]
+            if not function_calls:
+                if proposal:
+                    return proposal, iterations
+                raise ValueError("Gemini ended the tool loop before proposing a schedule.")
+
+            contents.append(model_content)
+            for function_call in function_calls:
+                tool = tools.get(function_call.name)
+                if not tool:
+                    raise ValueError(f"Gemini requested unapproved tool '{function_call.name}'.")
+                args = function_call.args or {}
+                if not isinstance(args, dict):
+                    args = dict(args)
+                tool_result = tool(args)
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_function_response(
+                                name=function_call.name,
+                                response={"result": tool_result},
+                            )
+                        ],
+                    )
+                )
+
+            if iterations == MAX_TOOL_LOOP_ITERATIONS:
+                return None, iterations
+    except Exception:
+        logger.exception("Schedule tool loop failed; using the existing sequential scheduler.")
+        return None, iterations
+
+    return None, iterations
+
+
 @register_agent("ScheduleGenerationAgent")
 class ScheduleGenerationAgent(BaseRuntimeAgent):
     def __init__(self) -> None:
@@ -214,15 +450,30 @@ class ScheduleGenerationAgent(BaseRuntimeAgent):
         input_data: Dict,
     ) -> AgentResponse:
         request = ScheduleInput.model_validate(input_data)
-        plan = generate_global_plan(
-            context.user_id,
-            request.task_plans,
-            request.free_slots,
-            request.preferred_session_duration,
-            request.timezone_str,
-        )
+        loop_enabled = _tool_loop_enabled()
+        loop_iterations = 0
+        plan = None
+        if loop_enabled:
+            plan, loop_iterations = await _run_schedule_tool_loop(context, request)
+        if plan is None:
+            plan = generate_global_plan(
+                context.user_id,
+                request.task_plans,
+                request.free_slots,
+                request.preferred_session_duration,
+                request.timezone_str,
+            )
+        metadata = {"mock_confidence": 0.95}
+        if loop_enabled:
+            metadata["tool_loop_iterations"] = loop_iterations
+        output_data = {"plan": plan.model_dump(mode="json")}
+        if any(not task_plan.can_complete_on_time for task_plan in plan.task_plans):
+            output_data["replan_suggestion"] = {
+                "reason": "One or more tasks cannot meet their deadlines in the sequential schedule.",
+                "suggested_mode": "mixed",
+            }
         return AgentResponse(
             success=True,
-            output_data={"plan": plan.model_dump(mode="json")},
-            metadata={"mock_confidence": 0.95},
+            output_data=output_data,
+            metadata=metadata,
         )

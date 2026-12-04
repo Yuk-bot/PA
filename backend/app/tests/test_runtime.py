@@ -27,6 +27,7 @@ from agent_runtime import (
 from agent_runtime.schemas.models import AgentResponse, ExecutionContext, Event
 from agent_runtime.schemas.models import ExecutionState
 from agent_runtime.evaluator.llm_eval import LlmEvaluator
+from agent_runtime.orchestrator.root import _planning_facts
 
 # ================= MOCK AGENTS =================
 
@@ -323,6 +324,7 @@ async def test_root_orchestrator_delegates_to_requested_agent(monkeypatch) -> No
 @pytest.mark.asyncio
 async def test_planner_rejects_invalid_model_order_and_uses_fallback(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    import agents.planning  # noqa: F401
 
     class FakeModels:
         def generate_content(self, **kwargs):
@@ -342,6 +344,173 @@ async def test_planner_rejects_invalid_model_order_and_uses_fallback(monkeypatch
     steps = await planner.plan_steps(None, state, "schedule_plan")
 
     assert steps == ["PriorityAgent", "ScheduleGenerationAgent"]
+
+
+@pytest.mark.asyncio
+async def test_planner_uses_current_planning_facts_to_skip_completed_steps(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    import agents.planning  # noqa: F401
+    planner = AdkPlanner()
+
+    pending = await planner.plan_steps(
+        None,
+        ExecutionState(session_id="test", state_data={}),
+        "generate_plan",
+    )
+    existing_work = await planner.plan_steps(
+        None,
+        ExecutionState(
+            session_id="test",
+            state_data={
+                "planning_facts": {
+                    "has_subtasks": True,
+                    "priority_scores_current": True,
+                }
+            },
+        ),
+        "generate_plan",
+    )
+    mixed = await planner.plan_steps(
+        None,
+        ExecutionState(
+            session_id="test",
+            state_data={
+                "planning_facts": {
+                    "has_subtasks": True,
+                    "priority_scores_current": True,
+                }
+            },
+        ),
+        "mixed_schedule",
+    )
+
+    assert pending == [
+        "TaskDecompositionAgent",
+        "PriorityAgent",
+        "ScheduleGenerationAgent",
+    ]
+    assert existing_work == ["ScheduleGenerationAgent"]
+    assert mixed == ["EngagementPlanner"]
+
+
+@pytest.mark.asyncio
+async def test_planner_failed_model_call_uses_state_based_fallback(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    import agents.planning  # noqa: F401
+
+    class FailedModels:
+        def generate_content(self, **kwargs):
+            raise RuntimeError("model unavailable")
+
+    planner = AdkPlanner()
+    planner._client = SimpleNamespace(models=FailedModels())
+    state = ExecutionState(
+        session_id="test",
+        state_data={
+            "planning_facts": {
+                "has_subtasks": True,
+                "priority_scores_current": False,
+            }
+        },
+    )
+
+    steps = await planner.plan_steps(None, state, "generate_plan")
+
+    assert steps == ["PriorityAgent", "ScheduleGenerationAgent"]
+
+
+@pytest.mark.asyncio
+async def test_planner_cannot_switch_sequential_workflow_to_mixed(monkeypatch) -> None:
+    import agents.planning  # noqa: F401
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            function_call = SimpleNamespace(
+                name="select_workflow_steps",
+                args={"steps": ["EngagementPlanner"]},
+            )
+            return SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[SimpleNamespace(function_call=function_call)]
+                        )
+                    )
+                ]
+            )
+
+    planner = AdkPlanner()
+    planner._client = SimpleNamespace(models=FakeModels())
+
+    steps = await planner.plan_steps(
+        None,
+        ExecutionState(session_id="test", state_data={}),
+        "schedule_plan",
+    )
+
+    assert steps == ["PriorityAgent", "ScheduleGenerationAgent"]
+
+
+@pytest.mark.asyncio
+async def test_planner_removes_state_completed_steps_from_model_choice(monkeypatch) -> None:
+    import agents.planning  # noqa: F401
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            function_call = SimpleNamespace(
+                name="select_workflow_steps",
+                args={
+                    "steps": [
+                        "TaskDecompositionAgent",
+                        "PriorityAgent",
+                        "ScheduleGenerationAgent",
+                    ]
+                },
+            )
+            return SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[SimpleNamespace(function_call=function_call)]
+                        )
+                    )
+                ]
+            )
+
+    planner = AdkPlanner()
+    planner._client = SimpleNamespace(models=FakeModels())
+    state = ExecutionState(
+        session_id="test",
+        state_data={
+            "planning_facts": {
+                "has_subtasks": True,
+                "priority_scores_current": True,
+            }
+        },
+    )
+
+    steps = await planner.plan_steps(None, state, "generate_plan")
+
+    assert steps == ["ScheduleGenerationAgent"]
+
+
+def test_root_collects_current_subtask_and_priority_facts():
+    facts = _planning_facts(
+        {
+            "tasks": [{"id": "task-1"}, {"id": "task-2"}],
+            "subtasks_map": {
+                "task-1": [{"title": "first"}],
+                "task-2": [{"title": "second"}],
+            },
+            "priority_scores": {"task-1": 0.8, "task-2": 0.6},
+        },
+        {},
+    )
+
+    assert facts == {
+        "has_subtasks": True,
+        "priority_scores_current": True,
+    }
 
 
 @pytest.mark.asyncio

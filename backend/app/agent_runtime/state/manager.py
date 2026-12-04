@@ -1,3 +1,4 @@
+import asyncio
 from typing import Dict, Any, Optional
 import datetime
 from pydantic import BaseModel
@@ -31,7 +32,7 @@ class StateManager:
         if run_id:
             doc_ref = doc_ref.collection("runs").document(run_id)
         doc_ref = doc_ref.collection("state").document("current")
-        doc = doc_ref.get()
+        doc = await asyncio.to_thread(doc_ref.get)
         state_data = doc.to_dict().get("state_data", {}) if doc.exists else {}
         return StateManager(session_id, state_data, run_id)
 
@@ -45,7 +46,7 @@ class StateManager:
         if self.run_id:
             doc_ref = doc_ref.collection("runs").document(self.run_id)
         doc_ref = doc_ref.collection("state").document("current")
-        doc_ref.set({
+        await asyncio.to_thread(doc_ref.set, {
             "session_id": self.session_id,
             "run_id": self.run_id,
             "state_data": self._state_data,

@@ -7,6 +7,7 @@ from agents.planning.schemas import SubtaskSchema, TaskPlanSchema, FreeSlotItem
 from agents.planning.decomposition_agent import _build_prompt, decompose_task
 from agents.planning.priority_agent import prioritize_tasks
 from agents.planning.planner_agent import generate_global_plan
+from agents.planning.planner_agent import ScheduleGenerationAgent
 from agents.planning.engagement_agent import (
     EngagementPlanningAgent,
     _build_mixed_prompt,
@@ -45,6 +46,405 @@ def test_mixed_schedule_prompt_requests_interleaving_and_user_context():
     assert "Interleave subtasks from different tasks" in prompt
     assert "dependency chain contiguous" in prompt
     assert "productive_hours" in prompt
+
+
+@pytest.mark.asyncio
+async def test_sequential_schedule_regression_fixed_input(monkeypatch):
+    monkeypatch.delenv("AGENT_TOOL_LOOP_ENABLED", raising=False)
+    start = datetime(2026, 1, 1, 9, 0)
+    task_plans = [
+        TaskPlanSchema(
+            task_id="task-1",
+            task_title="Task 1",
+            task_deadline="2026-01-02T23:59:00",
+            subtasks=[
+                SubtaskSchema(subtask_id="a1", task_id="task-1", title="A1", estimated_minutes=30),
+                SubtaskSchema(subtask_id="a2", task_id="task-1", title="A2", estimated_minutes=30, order=1),
+            ],
+        ),
+        TaskPlanSchema(
+            task_id="task-2",
+            task_title="Task 2",
+            task_deadline="2026-01-02T23:59:00",
+            subtasks=[
+                SubtaskSchema(subtask_id="b1", task_id="task-2", title="B1", estimated_minutes=30),
+                SubtaskSchema(subtask_id="b2", task_id="task-2", title="B2", estimated_minutes=30, order=1),
+            ],
+        ),
+    ]
+    free_slots = [
+        FreeSlotItem(
+            start=start,
+            end=start + timedelta(hours=4),
+            duration_minutes=240,
+            date_str="2026-01-01",
+            is_productive=True,
+        )
+    ]
+
+    expected = generate_global_plan("fixed-user", task_plans, free_slots, 60)
+    response = await ScheduleGenerationAgent().run(
+        ExecutionContext(
+            user_id="fixed-user",
+            session_id="fixed-session",
+            execution_id="fixed-execution",
+            metadata=ExecutionMetadata(execution_id="fixed-execution"),
+        ),
+        {
+            "task_plans": task_plans,
+            "free_slots": free_slots,
+            "preferred_session_duration": 60,
+        },
+    )
+    plan = GlobalPlan.model_validate(response.output_data["plan"])
+
+    assert response.success
+    assert plan.task_plans == expected.task_plans
+    scheduled = [
+        (subtask.subtask_id, subtask.scheduled_start, subtask.scheduled_end)
+        for task_plan in plan.task_plans
+        for subtask in task_plan.subtasks
+    ]
+    assert scheduled == [
+        ("a1", "2026-01-01T09:00:00", "2026-01-01T09:30:00"),
+        ("a2", "2026-01-01T09:30:00", "2026-01-01T10:00:00"),
+        ("b1", "2026-01-01T10:10:00", "2026-01-01T10:40:00"),
+        ("b2", "2026-01-01T10:40:00", "2026-01-01T11:10:00"),
+    ]
+    assert plan.summary.scheduled_subtasks == 4
+    assert plan.summary.breaks_inserted == 1
+    assert plan.summary.tasks_scheduled == 2
+    assert "replan_suggestion" not in response.output_data
+
+
+@pytest.mark.asyncio
+async def test_mixed_schedule_regression_fixed_input(monkeypatch):
+    import agents.planning.engagement_agent as engagement
+
+    start = datetime(2026, 1, 1, 9, 0)
+    task_plans = [
+        TaskPlanSchema(
+            task_id="task-1",
+            task_title="Task 1",
+            task_deadline="2030-01-01T00:00:00",
+            priority_score=1,
+            subtasks=[
+                SubtaskSchema(
+                    subtask_id="a1",
+                    task_id="task-1",
+                    title="A1",
+                    estimated_minutes=30,
+                    scheduled_start=start.isoformat(),
+                    scheduled_end=(start + timedelta(minutes=30)).isoformat(),
+                ),
+                SubtaskSchema(
+                    subtask_id="a2",
+                    task_id="task-1",
+                    title="A2",
+                    estimated_minutes=30,
+                    scheduled_start=(start + timedelta(minutes=30)).isoformat(),
+                    scheduled_end=(start + timedelta(minutes=60)).isoformat(),
+                    order=1,
+                ),
+            ],
+        ),
+        TaskPlanSchema(
+            task_id="task-2",
+            task_title="Task 2",
+            task_deadline="2030-01-01T00:00:00",
+            priority_score=1,
+            subtasks=[
+                SubtaskSchema(
+                    subtask_id="b1",
+                    task_id="task-2",
+                    title="B1",
+                    estimated_minutes=30,
+                    scheduled_start=(start + timedelta(minutes=60)).isoformat(),
+                    scheduled_end=(start + timedelta(minutes=90)).isoformat(),
+                ),
+                SubtaskSchema(
+                    subtask_id="b2",
+                    task_id="task-2",
+                    title="B2",
+                    estimated_minutes=30,
+                    scheduled_start=(start + timedelta(minutes=90)).isoformat(),
+                    scheduled_end=(start + timedelta(minutes=120)).isoformat(),
+                    order=1,
+                ),
+            ],
+        ),
+    ]
+    plan = GlobalPlan(plan_id="fixed-plan", user_id="fixed-user", task_plans=task_plans)
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            return type(
+                "Response",
+                (),
+                {
+                    "text": (
+                        '{"difficulty_levels":{"a1":"easy","a2":"easy","b1":"easy","b2":"easy"},'
+                        '"dependency_groups":[],"schedule_order":["a1","b1","a2","b2"]}'
+                    )
+                },
+            )()
+
+    class FakeClient:
+        models = FakeModels()
+
+    saved = []
+    monkeypatch.setattr(engagement, "_get_client", lambda: FakeClient())
+    monkeypatch.setattr(engagement, "get_plan", lambda _uid, _plan_id: plan)
+    monkeypatch.setattr(engagement, "save_plan", saved.append)
+
+    result = await EngagementPlanningAgent().run(
+        ExecutionContext(
+            user_id="fixed-user",
+            session_id="fixed-session",
+            execution_id="fixed-execution",
+            metadata=ExecutionMetadata(execution_id="fixed-execution"),
+        ),
+        {"plan_id": "fixed-plan"},
+    )
+
+    assert result.success
+    mixed = result.output_data["mixed_schedule"]
+    scheduled = {
+        subtask["subtask_id"]: subtask["scheduled_start"]
+        for task_plan in mixed
+        for subtask in task_plan["subtasks"]
+    }
+    assert sorted(scheduled, key=scheduled.get) == ["a1", "b1", "a2", "b2"]
+    assert scheduled == {
+        "a1": "2026-01-01T09:00:00",
+        "b1": "2026-01-01T09:30:00",
+        "a2": "2026-01-01T10:00:00",
+        "b2": "2026-01-01T10:30:00",
+    }
+    assert len(saved) == 1
+
+
+@pytest.mark.asyncio
+async def test_schedule_tool_loop_uses_tools_and_stays_within_iteration_cap(monkeypatch):
+    from types import SimpleNamespace
+
+    import agents.planning.planner_agent as planner
+
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "true")
+    task_plans = [
+        TaskPlanSchema(
+            task_id="task-1",
+            task_title="Task 1",
+            subtasks=[
+                SubtaskSchema(subtask_id="a1", task_id="task-1", title="A1", estimated_minutes=30),
+                SubtaskSchema(subtask_id="a2", task_id="task-1", title="A2", estimated_minutes=30, order=1),
+            ],
+        ),
+        TaskPlanSchema(
+            task_id="task-2",
+            task_title="Task 2",
+            subtasks=[
+                SubtaskSchema(subtask_id="b1", task_id="task-2", title="B1", estimated_minutes=30),
+            ],
+        ),
+    ]
+    free_slots = [
+        FreeSlotItem(
+            start=datetime(2026, 1, 1, 9),
+            end=datetime(2026, 1, 1, 12),
+            duration_minutes=180,
+            date_str="2026-01-01",
+        )
+    ]
+
+    class FakeModels:
+        def __init__(self):
+            self.calls = 0
+
+        def generate_content(self, **kwargs):
+            self.calls += 1
+            tool_calls = {
+                1: ("get_free_slots", {}),
+                2: ("propose_schedule", {}),
+                3: (
+                    "check_conflicts",
+                    {
+                        "schedule": [
+                            {
+                                "task_id": "task-1",
+                                "subtask_id": "a1",
+                                "start": "2026-01-01T09:00:00",
+                                "end": "2026-01-01T09:30:00",
+                            },
+                            {
+                                "task_id": "task-1",
+                                "subtask_id": "a2",
+                                "start": "2026-01-01T09:30:00",
+                                "end": "2026-01-01T10:00:00",
+                            },
+                            {
+                                "task_id": "task-2",
+                                "subtask_id": "b1",
+                                "start": "2026-01-01T10:00:00",
+                                "end": "2026-01-01T10:30:00",
+                            },
+                        ]
+                    },
+                ),
+            }
+            tool_call = tool_calls.get(self.calls)
+            function_call = (
+                SimpleNamespace(name=tool_call[0], args=tool_call[1])
+                if tool_call
+                else None
+            )
+            part = SimpleNamespace(function_call=function_call, text="done")
+            return SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(content=SimpleNamespace(parts=[part]))
+                ]
+            )
+
+    models = FakeModels()
+    monkeypatch.setattr(planner, "_get_tool_loop_client", lambda: SimpleNamespace(models=models))
+    result = await ScheduleGenerationAgent().run(
+        ExecutionContext(
+            user_id="fixed-user",
+            session_id="fixed-session",
+            execution_id="fixed-execution",
+            metadata=ExecutionMetadata(execution_id="fixed-execution"),
+        ),
+        {"task_plans": task_plans, "free_slots": free_slots},
+    )
+
+    assert result.success
+    assert models.calls == 4
+    assert result.metadata["tool_loop_iterations"] == 4
+    assert result.metadata["tool_loop_iterations"] <= 5
+    assert [
+        subtask["subtask_id"]
+        for task_plan in result.output_data["plan"]["task_plans"]
+        for subtask in task_plan["subtasks"]
+    ] == ["a1", "a2", "b1"]
+
+
+@pytest.mark.asyncio
+async def test_schedule_tool_loop_falls_back_at_five_iterations(monkeypatch):
+    from types import SimpleNamespace
+
+    import agents.planning.planner_agent as planner
+
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "true")
+    task_plans = [
+        TaskPlanSchema(
+            task_id="task-1",
+            task_title="Task 1",
+            subtasks=[
+                SubtaskSchema(subtask_id="a1", task_id="task-1", title="A1", estimated_minutes=30),
+            ],
+        )
+    ]
+    free_slots = [
+        FreeSlotItem(
+            start=datetime(2026, 1, 1, 9),
+            end=datetime(2026, 1, 1, 11),
+            duration_minutes=120,
+            date_str="2026-01-01",
+        )
+    ]
+
+    class FakeModels:
+        def __init__(self):
+            self.calls = 0
+
+        def generate_content(self, **kwargs):
+            self.calls += 1
+            part = SimpleNamespace(
+                function_call=SimpleNamespace(name="get_free_slots", args={}),
+                text=None,
+            )
+            return SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(content=SimpleNamespace(parts=[part]))
+                ]
+            )
+
+    models = FakeModels()
+    monkeypatch.setattr(planner, "_get_tool_loop_client", lambda: SimpleNamespace(models=models))
+    result = await ScheduleGenerationAgent().run(
+        ExecutionContext(
+            user_id="fixed-user",
+            session_id="fixed-session",
+            execution_id="fixed-execution",
+            metadata=ExecutionMetadata(execution_id="fixed-execution"),
+        ),
+        {"task_plans": task_plans, "free_slots": free_slots},
+    )
+
+    assert result.success
+    assert models.calls == 5
+    assert result.metadata["tool_loop_iterations"] == 5
+    assert result.output_data["plan"]["task_plans"][0]["subtasks"][0]["scheduled_start"] == (
+        "2026-01-01T09:00:00"
+    )
+
+
+@pytest.mark.asyncio
+async def test_sequential_scheduler_advises_mixed_only_when_deadline_is_infeasible(monkeypatch):
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "false")
+    task_plans = [
+        TaskPlanSchema(
+            task_id="task-1",
+            task_title="Task 1",
+            task_deadline="2026-01-01T09:15:00",
+            subtasks=[
+                SubtaskSchema(
+                    subtask_id="a1",
+                    task_id="task-1",
+                    title="A1",
+                    estimated_minutes=30,
+                )
+            ],
+        )
+    ]
+    free_slots = [
+        FreeSlotItem(
+            start=datetime(2026, 1, 1, 9),
+            end=datetime(2026, 1, 1, 12),
+            duration_minutes=180,
+            date_str="2026-01-01",
+        )
+    ]
+    context = ExecutionContext(
+        user_id="fixed-user",
+        session_id="fixed-session",
+        execution_id="fixed-execution",
+        metadata=ExecutionMetadata(execution_id="fixed-execution"),
+    )
+    infeasible = await ScheduleGenerationAgent().run(
+        context,
+        {"task_plans": task_plans, "free_slots": free_slots},
+    )
+    expected = generate_global_plan("fixed-user", task_plans, free_slots, 60)
+
+    assert infeasible.output_data["plan"]["task_plans"] == [
+        task_plan.model_dump(mode="json") for task_plan in expected.task_plans
+    ]
+    assert infeasible.output_data["replan_suggestion"] == {
+        "reason": "One or more tasks cannot meet their deadlines in the sequential schedule.",
+        "suggested_mode": "mixed",
+    }
+
+    feasible = await ScheduleGenerationAgent().run(
+        context,
+        {
+            "task_plans": [
+                task_plans[0].model_copy(update={"task_deadline": "2026-01-01T12:00:00"})
+            ],
+            "free_slots": free_slots,
+        },
+    )
+    assert "replan_suggestion" not in feasible.output_data
 
 
 def test_fallback_schedule_order_interleaves_tasks_and_keeps_dependencies_together():

@@ -1,3 +1,4 @@
+import asyncio
 from typing import Dict, Any, Optional
 import datetime
 from db.firebase import firebase_db
@@ -10,21 +11,22 @@ class LongTermMemory(BaseMemoryService):
 
     async def get(self, user_id: str, session_id: str, key: str) -> Optional[Any]:
         doc_ref = firebase_db.collection("users").document(user_id).collection("long_term_memory").document(key)
-        doc = doc_ref.get()
+        doc = await asyncio.to_thread(doc_ref.get)
         if doc.exists:
             return doc.to_dict().get("value")
         return None
 
     async def set(self, user_id: str, session_id: str, key: str, value: Any) -> None:
         doc_ref = firebase_db.collection("users").document(user_id).collection("long_term_memory").document(key)
-        doc_ref.set({
+        await asyncio.to_thread(doc_ref.set, {
             "key": key,
             "value": value,
             "updated_at": datetime.datetime.utcnow().timestamp()
         })
 
     async def get_all(self, user_id: str, session_id: str) -> Dict[str, Any]:
-        docs = firebase_db.collection("users").document(user_id).collection("long_term_memory").stream()
+        collection = firebase_db.collection("users").document(user_id).collection("long_term_memory")
+        docs = await asyncio.to_thread(lambda: list(collection.stream()))
         res = {}
         for doc in docs:
             data = doc.to_dict()
@@ -32,6 +34,7 @@ class LongTermMemory(BaseMemoryService):
         return res
 
     async def clear(self, user_id: str, session_id: str) -> None:
-        docs = firebase_db.collection("users").document(user_id).collection("long_term_memory").stream()
+        collection = firebase_db.collection("users").document(user_id).collection("long_term_memory")
+        docs = await asyncio.to_thread(lambda: list(collection.stream()))
         for doc in docs:
-            doc.reference.delete()
+            await asyncio.to_thread(doc.reference.delete)

@@ -1,4 +1,5 @@
 
+from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -9,7 +10,7 @@ from api import user_profile, tasks
 from api.inbox import router as inbox_router
 from api.planning import router as planning_router
 from api.schedule import router as schedule_router
-from api.runs import router as runs_router
+from api.runs import cleanup_interrupted_runs, router as runs_router
 from calender import router
 from middleware.auth import verify_token
 
@@ -20,9 +21,16 @@ import agents.planning
 
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await cleanup_interrupted_runs()
+    yield
+
+
 app=FastAPI(
     tile="vibe2ship MY PA",
-    summary="will add summary"
+    summary="will add summary",
+    lifespan=lifespan,
 )
 
 #cors

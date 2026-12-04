@@ -170,7 +170,10 @@ async def schedule_draft_plan(plan_id: str, user=Depends(verify_token)):
                     db.collection("tasks").document(tp.task_id).update({"plan_id": plan_id})
                 except Exception:
                     pass
-        return {"plan_id": plan_id, "plan": scheduled_plan.model_dump()}
+        response = {"plan_id": plan_id, "plan": scheduled_plan.model_dump()}
+        if "replan_suggestion" in result.output_data:
+            response["replan_suggestion"] = result.output_data["replan_suggestion"]
+        return response
     except HTTPException:
         raise
     except Exception as exc:
@@ -305,4 +308,7 @@ async def regenerate(plan_id: str, user=Depends(verify_token)):
     new_plan = GlobalPlan.model_validate(result.output_data["plan"])
     new_plan.plan_id = plan_id
     save_plan(new_plan)
-    return {"plan_id": plan_id, "plan": new_plan.model_dump()}
+    response = {"plan_id": plan_id, "plan": new_plan.model_dump()}
+    if "replan_suggestion" in result.output_data:
+        response["replan_suggestion"] = result.output_data["replan_suggestion"]
+    return response
