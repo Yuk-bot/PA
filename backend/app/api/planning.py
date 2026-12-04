@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from firebase_admin import firestore
 from middleware.auth import verify_token
 from services.task_service import get_all_tasks
+from services.user_service import get_planning_context
 
 from agents.planning.schemas import ReorderRequest, SubtaskCreate, SubtaskUpdate, GlobalPlan, TaskPlanSchema, SubtaskSchema
 from agent_runtime.orchestrator.root import get_current_run_id, get_root_orchestrator
@@ -59,12 +60,13 @@ async def generate_subtasks(user=Depends(verify_token)):
         all_items = pending + calendar_items
         if not all_items:
             raise HTTPException(status_code=400, detail="No pending tasks or calendar events found to plan.")
+        user_context = await get_planning_context(uid)
         run_id = get_current_run_id() or str(uuid4())
         result = await get_root_orchestrator().execute_workflow(
             app_name="personal_assistant",
             user_id=uid,
             session_id=f"planning_{uid}",
-            input_data={"tasks": all_items},
+            input_data={"tasks": all_items, "user_context": user_context},
             workflow="plan_subtasks",
             run_id=run_id,
         )

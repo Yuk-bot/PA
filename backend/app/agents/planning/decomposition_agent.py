@@ -3,7 +3,7 @@ import json
 import logging
 import os
 import asyncio
-from typing import Dict, List
+from typing import Dict, List, Optional
 from uuid import uuid4
 
 from agent_runtime.base.agent import BaseRuntimeAgent
@@ -35,7 +35,7 @@ def _get_client():
         return None
 
 
-def _build_prompt(task: Dict) -> str:
+def _build_prompt(task: Dict, user_context: Optional[Dict] = None) -> str:
     deadline_line = f"Deadline: {task.get('deadline', 'None')}"
     return (
         f"You are a task planning assistant. Decompose this task into concrete, ordered, actionable subtasks.\n\n"
@@ -44,6 +44,8 @@ def _build_prompt(task: Dict) -> str:
         f"{deadline_line}\n"
         f"Priority: {task.get('priority', 'medium')}\n"
         f"Estimated total hours: {task.get('estimated_hours', 1.0)}\n\n"
+        f"User planning context: {json.dumps(user_context or {})}\n"
+        f"Use only supplied context when relevant; do not assume missing preferences.\n\n"
         f"Return ONLY a JSON object with this exact structure (no markdown, no extra text):\n"
         f'{{"subtasks": [{{"title": "...", "description": "...", "estimated_minutes": 30}}]}}\n\n'
         f"Rules:\n"
@@ -70,12 +72,18 @@ def _fallback(task: Dict) -> List[SubtaskSchema]:
 
 
 
-def decompose_task(task: Dict) -> List[SubtaskSchema]:
+def decompose_task(
+    task: Dict,
+    user_context: Optional[Dict] = None,
+) -> List[SubtaskSchema]:
     client = _get_client()
     if not client:
         return _fallback(task)
     try:
-        response = client.models.generate_content(model=_MODEL, contents=_build_prompt(task))
+        response = client.models.generate_content(
+            model=_MODEL,
+            contents=_build_prompt(task, user_context),
+        )
         raw = response.text.strip()
         if raw.startswith("```"):
             lines = raw.split("\n")
@@ -105,12 +113,13 @@ def decompose_all_tasks(tasks: List[Dict]) -> Dict[str, List[SubtaskSchema]]:
 async def decompose_all_tasks_parallel(
     tasks: List[Dict],
     max_concurrency: int = 4,
+    user_context: Optional[Dict] = None,
 ) -> Dict[str, List[SubtaskSchema]]:
     semaphore = asyncio.Semaphore(max_concurrency)
 
     async def decompose(task: Dict) -> tuple[str, List[SubtaskSchema]]:
         async with semaphore:
-            result = await asyncio.to_thread(decompose_task, task)
+            result = await asyncio.to_thread(decompose_task, task, user_context)
         task_id = task.get("id") or task.get("task_id", "")
         return task_id, result
 
@@ -137,7 +146,10 @@ class TaskDecompositionAgent(BaseRuntimeAgent):
         input_data: Dict,
     ) -> AgentResponse:
         request = DecompositionInput.model_validate(input_data)
-        result = await decompose_all_tasks_parallel(request.tasks)
+        result = await decompose_all_tasks_parallel(
+            request.tasks,
+            user_context=request.user_context,
+        )
         return AgentResponse(
             success=True,
             output_data={

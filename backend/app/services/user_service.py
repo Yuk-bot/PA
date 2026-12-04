@@ -1,6 +1,12 @@
+import logging
+from typing import Any, Dict
+
 from firebase_admin import firestore
 from db.firebase import firebase_db
 from models.schemas import ProfileCreate, PreferencesCreate
+
+logger = logging.getLogger(__name__)
+
 
 async def create_user_profile(uid: str, email: str, profile_data: ProfileCreate, pref_data: PreferencesCreate):
     """Store user profile in Firestore"""
@@ -43,3 +49,39 @@ async def get_user_profile(uid: str):
             raise Exception("User not found")
     except Exception as e:
         raise Exception(f"Error fetching profile: {str(e)}")
+
+
+async def get_planning_context(uid: str) -> Dict[str, Any]:
+    """Return only existing profile fields relevant to task planning."""
+    try:
+        user_data = await get_user_profile(uid)
+    except Exception:
+        logger.warning("Could not load planning preferences for user %s.", uid, exc_info=True)
+        return {}
+
+    profile = user_data.get("profile")
+    if not isinstance(profile, dict):
+        return {}
+    working_hours = profile.get("working_hours")
+    if not isinstance(working_hours, dict):
+        working_hours = {
+            "start": profile.get("working_hours_start"),
+            "end": profile.get("working_hours_end"),
+        }
+
+    context = {
+        "profession": profile.get("profession"),
+        "working_hours": {
+            key: value
+            for key, value in working_hours.items()
+            if key in {"start", "end"} and value is not None
+        },
+        "productive_hours": profile.get("productive_hours"),
+        "preferred_session_duration": profile.get("preferred_session_duration"),
+        "timezone": profile.get("timezone"),
+    }
+    return {
+        key: value
+        for key, value in context.items()
+        if value is not None and value != {}
+    }

@@ -33,6 +33,193 @@ def _parse_dt(iso_str: Optional[str]) -> Optional[datetime]:
     except Exception:
         return None
 
+
+def _build_mixed_prompt(
+    task_data: List[Dict[str, Any]],
+    user_context: Dict[str, Any],
+) -> str:
+    valid_ids = [
+        subtask["id"]
+        for task in task_data
+        for subtask in task["subtasks"]
+    ]
+    return (
+        "You are a task analysis and mixed-schedule planning assistant. Classify every subtask as 'hard', "
+        "'medium', or 'easy' based on effort and complexity. Identify only genuine dependency chains within "
+        "the same task; list each chain in its required order.\n\n"
+        "Then propose a complete schedule_order containing every subtask ID exactly once. Interleave subtasks "
+        "from different tasks where possible to reduce monotony, while preserving each task's original subtask "
+        "order and keeping every dependency chain contiguous and in order. Consider the supplied deadlines, "
+        "priorities, and user planning context. Do not schedule separate blocks from one task back-to-back "
+        "while another task still has work available. Do not infer preferences that are not supplied.\n\n"
+        f"Valid subtask IDs (use these exact IDs, with no placeholders): {json.dumps(valid_ids)}\n\n"
+        f"Tasks Data: {json.dumps(task_data)}\n\n"
+        f"User Planning Context: {json.dumps(user_context)}\n\n"
+        "Return ONLY a JSON object with this structure (no markdown formatting, no backticks, no extra text):\n"
+        "{\n"
+        '  "difficulty_levels": {},\n'
+        '  "dependency_groups": [],\n'
+        '  "schedule_order": []\n'
+        "}"
+    )
+
+
+def _normalize_dependency_groups(
+    raw_groups: Any,
+    task_plans: List[TaskPlanSchema],
+    valid_ids: set[str],
+) -> List[List[str]]:
+    owner_by_id = {
+        subtask.subtask_id: task_plan.task_id
+        for task_plan in task_plans
+        for subtask in task_plan.subtasks
+    }
+    position_by_id = {
+        subtask.subtask_id: index
+        for task_plan in task_plans
+        for index, subtask in enumerate(task_plan.subtasks)
+    }
+    groups: List[List[str]] = []
+    used_ids: set[str] = set()
+
+    if not isinstance(raw_groups, list):
+        return groups
+
+    for raw_group in raw_groups:
+        if (
+            not isinstance(raw_group, list)
+            or len(raw_group) < 2
+            or any(not isinstance(item, str) or item not in valid_ids for item in raw_group)
+            or len(set(raw_group)) != len(raw_group)
+            or any(item in used_ids for item in raw_group)
+            or len({owner_by_id[item] for item in raw_group}) != 1
+        ):
+            continue
+
+        group = sorted(raw_group, key=position_by_id.__getitem__)
+        positions = [position_by_id[item] for item in group]
+        if positions != list(range(positions[0], positions[0] + len(positions))):
+            continue
+
+        groups.append(group)
+        used_ids.update(group)
+
+    return groups
+
+
+def _build_task_blocks(
+    task_plans: List[TaskPlanSchema],
+    dependency_groups: List[List[str]],
+) -> Dict[str, List[List[str]]]:
+    groups_by_first_id = {
+        group[0]: group
+        for group in dependency_groups
+        if group
+    }
+    blocks_by_task: Dict[str, List[List[str]]] = {}
+
+    for task_plan in task_plans:
+        blocks: List[List[str]] = []
+        index = 0
+        subtasks = task_plan.subtasks
+        while index < len(subtasks):
+            subtask_id = subtasks[index].subtask_id
+            group = groups_by_first_id.get(subtask_id)
+            if group:
+                blocks.append(group)
+                index += len(group)
+            else:
+                blocks.append([subtask_id])
+                index += 1
+        blocks_by_task[task_plan.task_id] = blocks
+
+    return blocks_by_task
+
+
+def _fallback_schedule_order(
+    task_plans: List[TaskPlanSchema],
+    dependency_groups: List[List[str]],
+) -> List[str]:
+    blocks_by_task = _build_task_blocks(task_plans, dependency_groups)
+    schedule_order: List[str] = []
+
+    while any(blocks_by_task.values()):
+        for task_plan in task_plans:
+            blocks = blocks_by_task[task_plan.task_id]
+            if blocks:
+                schedule_order.extend(blocks.pop(0))
+
+    return schedule_order
+
+
+def _schedule_order_error(
+    schedule_order: Any,
+    task_plans: List[TaskPlanSchema],
+    dependency_groups: List[List[str]],
+) -> Optional[str]:
+    all_ids = [
+        subtask.subtask_id
+        for task_plan in task_plans
+        for subtask in task_plan.subtasks
+    ]
+    if not isinstance(schedule_order, list):
+        return "schedule_order is missing or is not a list"
+    if any(not isinstance(item, str) for item in schedule_order):
+        return "schedule_order contains a non-string value"
+    if len(set(schedule_order)) != len(schedule_order):
+        return "schedule_order contains duplicate IDs"
+
+    missing_ids = set(all_ids) - set(schedule_order)
+    unknown_ids = set(schedule_order) - set(all_ids)
+    if missing_ids or unknown_ids or len(schedule_order) != len(all_ids):
+        return (
+            f"schedule_order has missing IDs {sorted(missing_ids)} "
+            f"and unknown IDs {sorted(unknown_ids)}"
+        )
+
+    positions = {subtask_id: index for index, subtask_id in enumerate(schedule_order)}
+    for task_plan in task_plans:
+        task_positions = [positions[subtask.subtask_id] for subtask in task_plan.subtasks]
+        if task_positions != sorted(task_positions):
+            return f"schedule_order changes the original order of task '{task_plan.task_id}'"
+
+    for group in dependency_groups:
+        group_positions = [positions[subtask_id] for subtask_id in group]
+        if group_positions != list(
+            range(group_positions[0], group_positions[0] + len(group_positions))
+        ):
+            return f"schedule_order splits dependency group {group}"
+
+    blocks_by_task = _build_task_blocks(task_plans, dependency_groups)
+    block_by_id = {
+        subtask_id: (task_id, block_index)
+        for task_id, blocks in blocks_by_task.items()
+        for block_index, block in enumerate(blocks)
+        for subtask_id in block
+    }
+    block_order: List[tuple[str, int]] = []
+    for subtask_id in schedule_order:
+        block = block_by_id[subtask_id]
+        if not block_order or block_order[-1] != block:
+            block_order.append(block)
+    for index, (task_id, _) in enumerate(block_order[:-1]):
+        if (
+            block_order[index + 1][0] == task_id
+            and any(other_task_id != task_id for other_task_id, _ in block_order[index + 1:])
+        ):
+            return f"schedule_order does not interleave task '{task_id}' while other tasks remain"
+
+    return None
+
+
+def _is_valid_schedule_order(
+    schedule_order: Any,
+    task_plans: List[TaskPlanSchema],
+    dependency_groups: List[List[str]],
+) -> bool:
+    return _schedule_order_error(schedule_order, task_plans, dependency_groups) is None
+
+
 @register_agent("EngagementPlanner")
 class EngagementPlanningAgent(BaseRuntimeAgent):
     def __init__(self) -> None:
@@ -81,8 +268,11 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
         if not all_subtasks:
             return AgentResponse(success=False, error="No subtasks found in the plan")
 
+        subtask_map = {s.subtask_id: s for s in all_subtasks}
+        task_plans_map = {tp.task_id: tp for tp in plan.task_plans}
         difficulty_levels = {}
         dependency_groups = []
+        schedule_order = []
         client = _get_client()
 
         if client:
@@ -93,28 +283,27 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
                         "task_id": tp.task_id,
                         "title": tp.task_title,
                         "priority": tp.task_priority,
-                        "subtasks": [{"id": s.subtask_id, "title": s.title, "minutes": s.estimated_minutes} for s in tp.subtasks]
+                        "deadline": tp.task_deadline,
+                        "subtasks": [
+                            {
+                                "id": s.subtask_id,
+                                "title": s.title,
+                                "minutes": s.estimated_minutes,
+                                "order": s.order,
+                            }
+                            for s in tp.subtasks
+                        ],
                     })
 
-                prompt = (
-                    "You are a task analysis assistant. Classify the difficulty level of each subtask into 'hard', 'medium', or 'easy' "
-                    "based on estimated effort, complexity, and type. Also identify dependency chains/groups of subtasks that MUST be scheduled "
-                    "consecutively without breaks or interleaving (e.g. backend implementation -> testing).\n\n"
-                    f"Tasks Data: {json.dumps(task_data_list)}\n\n"
-                    "Return ONLY a JSON object with this structure (no markdown formatting, no backticks, no extra text):\n"
-                    "{\n"
-                    "  \"difficulty_levels\": {\n"
-                    "    \"subtask_id_here\": \"hard/medium/easy\"\n"
-                    "  },\n"
-                    "  \"dependency_groups\": [\n"
-                    "    [\"subtask_id_1\", \"subtask_id_2\"]\n"
-                    "  ]\n"
-                    "}"
-                )
+                user_context = input_data.get("user_context", {})
+                if not isinstance(user_context, dict):
+                    user_context = {}
+                prompt = _build_mixed_prompt(task_data_list, user_context)
 
                 response = client.models.generate_content(
                     model=os.getenv("PLANNING_DECOMP_MODEL", "gemini-2.5-flash"),
                     contents=prompt,
+                    config={"response_mime_type": "application/json"},
                 )
                 raw = response.text.strip()
                 if raw.startswith("```"):
@@ -122,7 +311,23 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
                     raw = "\n".join(lines[1:-1]) if lines[-1].strip() == "```" else "\n".join(lines[1:])
                 parsed = json.loads(raw)
                 difficulty_levels = parsed.get("difficulty_levels", {})
-                dependency_groups = parsed.get("dependency_groups", [])
+                dependency_groups = _normalize_dependency_groups(
+                    parsed.get("dependency_groups", []),
+                    plan.task_plans,
+                    set(subtask_map),
+                )
+                model_schedule_order = parsed.get("schedule_order")
+                order_error = _schedule_order_error(
+                    model_schedule_order, plan.task_plans, dependency_groups
+                )
+                if order_error is None:
+                    schedule_order = model_schedule_order
+                else:
+                    logger.warning(
+                        "Engagement planner returned an invalid schedule order (%s); "
+                        "using interleaved fallback.",
+                        order_error,
+                    )
             except Exception as e:
                 logger.error(f"LLM categorization failed: {e}")
 
@@ -151,8 +356,15 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
             user_id=uid
         ))
 
-        subtask_map = {s.subtask_id: s for s in all_subtasks}
-        task_plans_map = {tp.task_id: tp for tp in plan.task_plans}
+        if not schedule_order:
+            schedule_order = _fallback_schedule_order(plan.task_plans, dependency_groups)
+        schedule_rank = {
+            subtask_id: index
+            for index, subtask_id in enumerate(schedule_order)
+        }
+        task_blocks_template = _build_task_blocks(plan.task_plans, dependency_groups)
+        for blocks in task_blocks_template.values():
+            blocks.sort(key=lambda block: min(schedule_rank[sid] for sid in block))
 
         flat_scheduled = []
         for tp in plan.task_plans:
@@ -181,19 +393,10 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
             ))
 
             slot_state = [[ts[0], ts[1], ts[2]] for ts in time_slots]
-            task_blocks = {}
-            for tp in plan.task_plans:
-                task_blocks[tp.task_id] = []
-                grouped_ids = set()
-                for group in dependency_groups:
-                    valid_group = [sid for sid in group if sid in subtask_map and subtask_map[sid].task_id == tp.task_id]
-                    if valid_group:
-                        task_blocks[tp.task_id].append(valid_group)
-                        for sid in valid_group:
-                            grouped_ids.add(sid)
-                for s in tp.subtasks:
-                    if s.subtask_id not in grouped_ids:
-                        task_blocks[tp.task_id].append([s.subtask_id])
+            task_blocks = {
+                task_id: [block.copy() for block in blocks]
+                for task_id, blocks in task_blocks_template.items()
+            }
 
             scheduled_blocks = []
             last_difficulty = None
@@ -213,6 +416,7 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
 
                 best_candidate = None
                 best_score = -999999.0
+                best_order_rank = float("inf")
 
                 for tid, block in eligible_candidates:
                     tp = task_plans_map[tid]
@@ -265,8 +469,12 @@ class EngagementPlanningAgent(BaseRuntimeAgent):
 
                     score = base_score + diff_mod + switch_mod + urgency_mod
                     score += random.uniform(-random_factor, random_factor)
+                    order_rank = min(schedule_rank[sid] for sid in block)
 
-                    if score > best_score:
+                    if order_rank < best_order_rank or (
+                        order_rank == best_order_rank and score > best_score
+                    ):
+                        best_order_rank = order_rank
                         best_score = score
                         best_candidate = (tid, block, max_diff, block_minutes)
 

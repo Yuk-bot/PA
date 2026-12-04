@@ -796,6 +796,18 @@ export default function PlanPage() {
                   Engagement Score: <span className="text-violet-600 font-bold text-sm">{plan.engagement_score}%</span>
                 </div>
               )}
+              {scheduleMode === "mixed" && plan.mixed_task_plans?.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleGenerateMixed}
+                  disabled={generatingMixed}
+                  className="gap-2 border-white/10 text-[#C9BCAE] hover:bg-white/10 hover:text-[#F3EBE0]"
+                >
+                  {generatingMixed ? <Loader className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                  {generatingMixed ? "Regenerating..." : "Regenerate Mixed Schedule"}
+                </Button>
+              )}
             </div>
             <SummaryCard summary={plan.summary} planId={plan.plan_id} />
             <div className="space-y-1 pt-2 border-t border-white/10">

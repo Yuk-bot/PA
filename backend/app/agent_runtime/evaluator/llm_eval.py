@@ -1,9 +1,20 @@
 import os
 import json
+from datetime import date, datetime
 from typing import Dict, Any, List
+from pydantic import BaseModel
 from agent_runtime.base.agent import BaseRuntimeAgent
 from agent_runtime.schemas.models import AgentResponse, EvaluationResult
 from agent_runtime.config import settings
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
 
 class LlmEvaluator:
  
@@ -35,7 +46,7 @@ class LlmEvaluator:
         prompt = f"""
         Evaluate the output of an AI agent named '{agent.name}'.
         Agent Goal: {agent.description}
-        Agent Input: {json.dumps(agent_input)}
+        Agent Input: {json.dumps(agent_input, default=_json_default)}
         Agent Output: {json.dumps(agent_output.output_data)}
         
         Analyze:

@@ -46,7 +46,9 @@ export async function checkGmailStatus(token) {
       const email = profileData.email || null;
       return { connected: true, email };
     }
-  } catch (e) { }
+  } catch (error) {
+    console.warn("Gmail is connected, but profile email lookup failed:", error);
+  }
 
   return { connected: true, email: null };
 }

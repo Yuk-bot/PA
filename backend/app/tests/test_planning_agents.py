@@ -4,9 +4,214 @@ import time
 import pytest
 
 from agents.planning.schemas import SubtaskSchema, TaskPlanSchema, FreeSlotItem
-from agents.planning.decomposition_agent import decompose_task
+from agents.planning.decomposition_agent import _build_prompt, decompose_task
 from agents.planning.priority_agent import prioritize_tasks
 from agents.planning.planner_agent import generate_global_plan
+from agents.planning.engagement_agent import (
+    EngagementPlanningAgent,
+    _build_mixed_prompt,
+    _fallback_schedule_order,
+    _is_valid_schedule_order,
+)
+from agents.planning.schemas import GlobalPlan
+from agent_runtime.schemas.models import ExecutionContext, ExecutionMetadata
+from services.user_service import get_planning_context
+
+
+def test_decomposition_prompt_includes_available_user_context():
+    prompt = _build_prompt(
+        {"title": "Prepare a presentation", "deadline": "2026-12-10"},
+        {"profession": "designer", "preferred_session_duration": 45},
+    )
+
+    assert "designer" in prompt
+    assert "preferred_session_duration" in prompt
+    assert "2026-12-10" in prompt
+
+
+def test_mixed_schedule_prompt_requests_interleaving_and_user_context():
+    prompt = _build_mixed_prompt(
+        [{
+            "task_id": "t1",
+            "deadline": "2026-12-10",
+            "subtasks": [{"id": "t1-s1", "title": "First step"}],
+        }],
+        {"productive_hours": ["09:00-11:00"]},
+    )
+
+    assert "schedule_order" in prompt
+    assert 'Valid subtask IDs (use these exact IDs, with no placeholders)' in prompt
+    assert "subtask_id_1" not in prompt
+    assert "Interleave subtasks from different tasks" in prompt
+    assert "dependency chain contiguous" in prompt
+    assert "productive_hours" in prompt
+
+
+def test_fallback_schedule_order_interleaves_tasks_and_keeps_dependencies_together():
+    task_plans = [
+        TaskPlanSchema(
+            task_id="t1",
+            task_title="Task 1",
+            subtasks=[
+                SubtaskSchema(subtask_id="a1", task_id="t1", title="A1"),
+                SubtaskSchema(subtask_id="a2", task_id="t1", title="A2"),
+            ],
+        ),
+        TaskPlanSchema(
+            task_id="t2",
+            task_title="Task 2",
+            subtasks=[
+                SubtaskSchema(subtask_id="b1", task_id="t2", title="B1"),
+                SubtaskSchema(subtask_id="b2", task_id="t2", title="B2"),
+            ],
+        ),
+    ]
+
+    order = _fallback_schedule_order(task_plans, [])
+
+    assert order == ["a1", "b1", "a2", "b2"]
+    assert _is_valid_schedule_order(order, task_plans, [])
+    dependency_groups = [["a1", "a2"]]
+    assert _fallback_schedule_order(task_plans, dependency_groups) == [
+        "a1", "a2", "b1", "b2"
+    ]
+    assert not _is_valid_schedule_order(
+        ["a1", "b1", "a2", "b2"],
+        task_plans,
+        dependency_groups,
+    )
+
+
+@pytest.mark.asyncio
+async def test_planning_context_uses_only_existing_profile_fields(monkeypatch):
+    async def fake_get_user_profile(_uid):
+        return {
+            "profile": {
+                "profession": "designer",
+                "working_hours": {"start": "08:00", "end": "16:00"},
+                "productive_hours": ["09:00-11:00"],
+                "preferred_session_duration": 45,
+                "timezone": "IST",
+            },
+            "preferences": {"daily_summary": True},
+        }
+
+    monkeypatch.setattr("services.user_service.get_user_profile", fake_get_user_profile)
+
+    context = await get_planning_context("test-user")
+
+    assert context == {
+        "profession": "designer",
+        "working_hours": {"start": "08:00", "end": "16:00"},
+        "productive_hours": ["09:00-11:00"],
+        "preferred_session_duration": 45,
+        "timezone": "IST",
+    }
+
+
+@pytest.mark.asyncio
+async def test_mixed_schedule_uses_model_interleaving_and_profile_context(monkeypatch):
+    import agents.planning.engagement_agent as engagement
+
+    start = datetime(2026, 1, 1, 9, 0)
+    task_plans = [
+        TaskPlanSchema(
+            task_id="t1",
+            task_title="Task 1",
+            task_deadline="2030-01-01T00:00:00",
+            subtasks=[
+                SubtaskSchema(
+                    subtask_id="a1",
+                    task_id="t1",
+                    title="A1",
+                    estimated_minutes=30,
+                    scheduled_start=start.isoformat(),
+                    scheduled_end=(start + timedelta(minutes=30)).isoformat(),
+                ),
+                SubtaskSchema(
+                    subtask_id="a2",
+                    task_id="t1",
+                    title="A2",
+                    estimated_minutes=30,
+                    scheduled_start=(start + timedelta(minutes=30)).isoformat(),
+                    scheduled_end=(start + timedelta(minutes=60)).isoformat(),
+                    order=1,
+                ),
+            ],
+        ),
+        TaskPlanSchema(
+            task_id="t2",
+            task_title="Task 2",
+            task_deadline="2030-01-01T00:00:00",
+            subtasks=[
+                SubtaskSchema(
+                    subtask_id="b1",
+                    task_id="t2",
+                    title="B1",
+                    estimated_minutes=30,
+                    scheduled_start=(start + timedelta(minutes=60)).isoformat(),
+                    scheduled_end=(start + timedelta(minutes=90)).isoformat(),
+                ),
+                SubtaskSchema(
+                    subtask_id="b2",
+                    task_id="t2",
+                    title="B2",
+                    estimated_minutes=30,
+                    scheduled_start=(start + timedelta(minutes=90)).isoformat(),
+                    scheduled_end=(start + timedelta(minutes=120)).isoformat(),
+                    order=1,
+                ),
+            ],
+        ),
+    ]
+    plan = GlobalPlan(plan_id="plan-1", user_id="test-user", task_plans=task_plans)
+    captured = {}
+    saved = []
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            captured["prompt"] = kwargs["contents"]
+            captured["config"] = kwargs["config"]
+            return type(
+                "Response",
+                (),
+                {
+                    "text": (
+                        '{"difficulty_levels":{"a1":"easy","a2":"easy","b1":"easy","b2":"easy"},'
+                        '"dependency_groups":[],"schedule_order":["a1","b1","a2","b2"]}'
+                    )
+                },
+            )()
+
+    class FakeClient:
+        models = FakeModels()
+
+    monkeypatch.setattr(engagement, "_get_client", lambda: FakeClient())
+    monkeypatch.setattr(engagement, "get_plan", lambda _uid, _plan_id: plan)
+    monkeypatch.setattr(engagement, "save_plan", lambda saved_plan: saved.append(saved_plan))
+
+    result = await EngagementPlanningAgent().run(
+        ExecutionContext(
+            user_id="test-user",
+            session_id="test-session",
+            execution_id="test-execution",
+            metadata=ExecutionMetadata(execution_id="test-execution"),
+        ),
+        {
+            "plan_id": "plan-1",
+            "user_context": {"profession": "designer"},
+        },
+    )
+
+    assert result.success
+    assert "designer" in captured["prompt"]
+    assert captured["config"] == {"response_mime_type": "application/json"}
+    scheduled_starts = {
+        subtask.subtask_id: datetime.fromisoformat(subtask.scheduled_start)
+        for task_plan in saved[0].mixed_task_plans
+        for subtask in task_plan.subtasks
+    }
+    assert sorted(scheduled_starts, key=scheduled_starts.get) == ["a1", "b1", "a2", "b2"]
 
 
 def test_decomposition_fallback(monkeypatch):
@@ -88,7 +293,7 @@ async def test_independent_task_decomposition_runs_in_parallel(monkeypatch):
     active = 0
     max_active = 0
 
-    def fake_decompose(task):
+    def fake_decompose(task, user_context=None):
         nonlocal active, max_active
         with lock:
             active += 1

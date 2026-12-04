@@ -1,5 +1,6 @@
 import asyncio
 import pytest
+from datetime import datetime
 from types import SimpleNamespace
 from pydantic import BaseModel
 from typing import Dict, Any, Optional
@@ -25,6 +26,7 @@ from agent_runtime import (
 )
 from agent_runtime.schemas.models import AgentResponse, ExecutionContext, Event
 from agent_runtime.schemas.models import ExecutionState
+from agent_runtime.evaluator.llm_eval import LlmEvaluator
 
 # ================= MOCK AGENTS =================
 
@@ -190,6 +192,40 @@ async def test_execution_engine_and_evaluators() -> None:
     assert res.success is True
     assert res.output_data["result_text"] == "pytest_processed"
     assert res.output_data["has_tool"] is True
+
+
+@pytest.mark.asyncio
+async def test_llm_evaluator_serializes_datetime_and_pydantic_inputs() -> None:
+    evaluator = LlmEvaluator()
+    evaluator._client = None
+    from agents.planning.schemas import SubtaskSchema, TaskPlanSchema
+
+    result = await evaluator.evaluate(
+        agent=MockTestAgent(),
+        agent_input={
+            "created_at": datetime(2026, 12, 4, 12, 0),
+            "task_plans": [
+                TaskPlanSchema(
+                    task_id="task-1",
+                    task_title="Prepare a presentation",
+                    subtasks=[
+                        SubtaskSchema(
+                            task_id="task-1",
+                            title="Draft outline",
+                        )
+                    ],
+                )
+            ],
+        },
+        agent_output=AgentResponse(
+            success=True,
+            output_data={"result_text": "processed"},
+            metadata={"mock_confidence": 0.95},
+        ),
+    )
+
+    assert result.is_valid is True
+
 
 class _FakePlanner:
     async def plan_steps(self, context, state, workflow=None):
