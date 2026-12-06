@@ -42,10 +42,18 @@ class LlmEvaluator:
                 retry_required=True
             )
 
+        scheduling_rule = ""
+        if agent.name == "PriorityAgent":
+            scheduling_rule = (
+                "\nFor deadline feasibility, compare dates chronologically and count only "
+                "free slots ending on or before the deadline. A slot after the deadline "
+                "cannot provide working time before it."
+            )
+
         # Build prompt for quality evaluation
         prompt = f"""
         Evaluate the output of an AI agent named '{agent.name}'.
-        Agent Goal: {agent.description}
+        Agent Goal: {agent.description}{scheduling_rule}
         Agent Input: {json.dumps(agent_input, default=_json_default)}
         Agent Output: {json.dumps(agent_output.output_data)}
         

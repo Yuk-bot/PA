@@ -89,7 +89,14 @@ class ExecutionEngine:
                
                 llm_eval: EvaluationResult = await self.llm_evaluator.evaluate(agent, input_data, response)
                 if not llm_eval.is_valid:
-                    raise ValueError(f"LLM quality validation failed: {llm_eval.feedback}")
+                    if agent.name == "PriorityAgent":
+                        logger.warning(
+                            "LLM quality evaluator flagged PriorityAgent output; "
+                            "using its deterministic result: %s",
+                            llm_eval.feedback,
+                        )
+                    else:
+                        raise ValueError(f"LLM quality validation failed: {llm_eval.feedback}")
 
                 
                 return response

@@ -1,6 +1,6 @@
 import asyncio
 import pytest
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from pydantic import BaseModel
 from typing import Dict, Any, Optional
@@ -24,10 +24,12 @@ from agent_runtime import (
     ExecutionEngine,
     RootOrchestrator
 )
-from agent_runtime.schemas.models import AgentResponse, ExecutionContext, Event
+from agent_runtime.schemas.models import AgentResponse, EvaluationResult, ExecutionContext, Event
 from agent_runtime.schemas.models import ExecutionState
 from agent_runtime.evaluator.llm_eval import LlmEvaluator
 from agent_runtime.orchestrator.root import _planning_facts
+from agents.planning.priority_agent import PriorityPlanningAgent
+from agents.planning.schemas import FreeSlotItem, SubtaskSchema
 
 # ================= MOCK AGENTS =================
 
@@ -226,6 +228,55 @@ async def test_llm_evaluator_serializes_datetime_and_pydantic_inputs() -> None:
     )
 
     assert result.is_valid is True
+
+
+@pytest.mark.asyncio
+async def test_priority_agent_result_survives_llm_date_rejection() -> None:
+    engine = ExecutionEngine()
+
+    async def reject_quality(*_args):
+        return EvaluationResult(
+            is_valid=False,
+            score=0.0,
+            feedback="December slots are before the June deadline.",
+        )
+
+    engine.llm_evaluator.evaluate = reject_quality
+    agent = PriorityPlanningAgent()
+    agent.retry_policy = {"max_retries": 0, "backoff": 1.0}
+    slot_start = datetime(2026, 12, 6, 9)
+
+    result = await engine.execute_agent(
+        agent=agent,
+        user_id="test-user",
+        session_id="test-session",
+        input_data={
+            "tasks": [{"id": "task-1", "title": "Overdue task", "deadline": "2026-06-30"}],
+            "subtasks_map": {
+                "task-1": [
+                    SubtaskSchema(task_id="task-1", title="Work", estimated_minutes=60)
+                ]
+            },
+            "free_slots": [
+                FreeSlotItem(
+                    start=slot_start,
+                    end=slot_start + timedelta(hours=9),
+                    duration_minutes=540,
+                    date_str="2026-12-06",
+                )
+            ],
+            "timezone_str": "UTC",
+        },
+        state_data={},
+        working_memory={},
+        session_memory={},
+        long_term_memory={},
+    )
+
+    assert result.success
+    task_plan = result.output_data["task_plans"][0]
+    assert task_plan["can_complete_on_time"] is False
+    assert "only 0.0h of free working hours remain" in task_plan["warning"]
 
 
 class _FakePlanner:

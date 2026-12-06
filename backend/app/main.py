@@ -67,6 +67,10 @@ async def get_profiile(user=Depends(verify_token)):
         "email": user['email']
     } 
 """
+@app.get("/health")
+def health():
+    return{"status": "ok"}
+
 @app.get("/"
          )
 async def root():
