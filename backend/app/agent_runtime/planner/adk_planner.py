@@ -62,7 +62,11 @@ class AdkPlanner:
         if not isinstance(facts, dict):
             facts = {}
         default = self._default_steps(workflow_name, fallback, facts)
-        if not self._client or len(fallback) < 2:
+        if (
+            not self._client
+            or len(fallback) < 2
+            or os.getenv("AGENT_PLANNER_LLM_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}
+        ):
             return default
 
         try:

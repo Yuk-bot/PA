@@ -198,6 +198,55 @@ async def test_execution_engine_and_evaluators() -> None:
 
 
 @pytest.mark.asyncio
+async def test_llm_evaluator_not_called_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_LLM_EVAL_ENABLED", raising=False)
+    engine = ExecutionEngine()
+
+    async def fail_if_called(*_args):
+        raise AssertionError("LLM evaluator should be disabled by default")
+
+    monkeypatch.setattr(engine.llm_evaluator, "evaluate", fail_if_called)
+    result = await engine.execute_agent(
+        agent=MockTestAgent(),
+        user_id="test_user",
+        session_id="test_sess",
+        input_data={"input_text": "pytest"},
+        state_data={},
+        working_memory={},
+        session_memory={},
+        long_term_memory={},
+    )
+
+    assert result.success is True
+
+
+@pytest.mark.asyncio
+async def test_llm_evaluator_runs_when_enabled(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_LLM_EVAL_ENABLED", "true")
+    engine = ExecutionEngine()
+    calls = []
+
+    async def record_call(*_args):
+        calls.append(True)
+        return EvaluationResult(is_valid=True, score=1.0, feedback="ok")
+
+    monkeypatch.setattr(engine.llm_evaluator, "evaluate", record_call)
+    result = await engine.execute_agent(
+        agent=MockTestAgent(),
+        user_id="test_user",
+        session_id="test_sess",
+        input_data={"input_text": "pytest"},
+        state_data={},
+        working_memory={},
+        session_memory={},
+        long_term_memory={},
+    )
+
+    assert result.success is True
+    assert calls == [True]
+
+
+@pytest.mark.asyncio
 async def test_llm_evaluator_serializes_datetime_and_pydantic_inputs() -> None:
     evaluator = LlmEvaluator()
     evaluator._client = None
@@ -231,7 +280,8 @@ async def test_llm_evaluator_serializes_datetime_and_pydantic_inputs() -> None:
 
 
 @pytest.mark.asyncio
-async def test_priority_agent_result_survives_llm_date_rejection() -> None:
+async def test_priority_agent_result_survives_llm_date_rejection(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_LLM_EVAL_ENABLED", "true")
     engine = ExecutionEngine()
 
     async def reject_quality(*_args):
@@ -375,6 +425,7 @@ async def test_root_orchestrator_delegates_to_requested_agent(monkeypatch) -> No
 @pytest.mark.asyncio
 async def test_planner_rejects_invalid_model_order_and_uses_fallback(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("AGENT_PLANNER_LLM_ENABLED", "true")
     import agents.planning  # noqa: F401
 
     class FakeModels:
@@ -447,6 +498,7 @@ async def test_planner_uses_current_planning_facts_to_skip_completed_steps(monke
 @pytest.mark.asyncio
 async def test_planner_failed_model_call_uses_state_based_fallback(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("AGENT_PLANNER_LLM_ENABLED", "true")
     import agents.planning  # noqa: F401
 
     class FailedModels:
@@ -472,6 +524,7 @@ async def test_planner_failed_model_call_uses_state_based_fallback(monkeypatch) 
 
 @pytest.mark.asyncio
 async def test_planner_cannot_switch_sequential_workflow_to_mixed(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_PLANNER_LLM_ENABLED", "true")
     import agents.planning  # noqa: F401
 
     class FakeModels:
@@ -504,6 +557,7 @@ async def test_planner_cannot_switch_sequential_workflow_to_mixed(monkeypatch) -
 
 @pytest.mark.asyncio
 async def test_planner_removes_state_completed_steps_from_model_choice(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_PLANNER_LLM_ENABLED", "true")
     import agents.planning  # noqa: F401
 
     class FakeModels:
@@ -530,6 +584,54 @@ async def test_planner_removes_state_completed_steps_from_model_choice(monkeypat
 
     planner = AdkPlanner()
     planner._client = SimpleNamespace(models=FakeModels())
+    state = ExecutionState(
+        session_id="test",
+        state_data={
+            "planning_facts": {
+                "has_subtasks": True,
+                "priority_scores_current": True,
+            }
+        },
+    )
+
+    steps = await planner.plan_steps(None, state, "generate_plan")
+
+    assert steps == ["ScheduleGenerationAgent"]
+
+
+@pytest.mark.asyncio
+async def test_planner_gemini_not_called_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_PLANNER_LLM_ENABLED", raising=False)
+    import agents.planning  # noqa: F401
+
+    class FailedModels:
+        def generate_content(self, **kwargs):
+            raise AssertionError("Planner Gemini should be disabled by default")
+
+    planner = AdkPlanner()
+    planner._client = SimpleNamespace(models=FailedModels())
+    state = ExecutionState(session_id="test", state_data={})
+
+    steps = await planner.plan_steps(None, state, "generate_plan")
+
+    assert steps == [
+        "TaskDecompositionAgent",
+        "PriorityAgent",
+        "ScheduleGenerationAgent",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_planner_default_steps_skip_completed_steps_without_model(monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_PLANNER_LLM_ENABLED", raising=False)
+    import agents.planning  # noqa: F401
+
+    class FailedModels:
+        def generate_content(self, **kwargs):
+            raise AssertionError("Planner Gemini should be disabled by default")
+
+    planner = AdkPlanner()
+    planner._client = SimpleNamespace(models=FailedModels())
     state = ExecutionState(
         session_id="test",
         state_data={

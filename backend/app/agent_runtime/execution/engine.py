@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import logging
+import os
 from typing import Dict, Any, Optional
 
 from agent_runtime.base.agent import BaseRuntimeAgent
@@ -11,6 +12,11 @@ from agent_runtime.evaluator.llm_eval import LlmEvaluator
 from agent_runtime.config import settings
 
 logger = logging.getLogger("agent_runtime.execution.engine")
+
+
+def _llm_eval_enabled() -> bool:
+    return os.getenv("AGENT_LLM_EVAL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+
 
 class ExecutionEngine:
 
@@ -87,16 +93,17 @@ class ExecutionEngine:
                     raise ValueError(f"Runtime validation failed: {runtime_eval.feedback}")
 
                
-                llm_eval: EvaluationResult = await self.llm_evaluator.evaluate(agent, input_data, response)
-                if not llm_eval.is_valid:
-                    if agent.name == "PriorityAgent":
-                        logger.warning(
-                            "LLM quality evaluator flagged PriorityAgent output; "
-                            "using its deterministic result: %s",
-                            llm_eval.feedback,
-                        )
-                    else:
-                        raise ValueError(f"LLM quality validation failed: {llm_eval.feedback}")
+                if _llm_eval_enabled():
+                    llm_eval: EvaluationResult = await self.llm_evaluator.evaluate(agent, input_data, response)
+                    if not llm_eval.is_valid:
+                        if agent.name == "PriorityAgent":
+                            logger.warning(
+                                "LLM quality evaluator flagged PriorityAgent output; "
+                                "using its deterministic result: %s",
+                                llm_eval.feedback,
+                            )
+                        else:
+                            raise ValueError(f"LLM quality validation failed: {llm_eval.feedback}")
 
                 
                 return response
